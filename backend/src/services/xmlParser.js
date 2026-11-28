@@ -35,6 +35,139 @@ function safeArray(val) {
   return [val];
 }
 
+const MAX_EMBED_DEPTH = 6;
+
+// Namespaces UBL/DIAN usados como respaldo cuando el XML embebido usa prefijos
+// que estaban declarados en el documento contenedor (AttachedDocument).
+const FALLBACK_NAMESPACES = {
+  cac: "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+  cbc: "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+  ext: "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2",
+  sts: "dian:gov:co:facturaelectronica:Structures-2-1",
+  ds: "http://www.w3.org/2000/09/xmldsig#",
+  xsi: "http://www.w3.org/2001/XMLSchema-instance",
+  xades: "http://uri.etsi.org/01903/v1.3.2#",
+  xades141: "http://uri.etsi.org/01903/v1.4.1#",
+  fe: "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
+};
+
+function decodeXmlEntitiesOnce(str) {
+  return String(str)
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&amp;/g, "&");
+}
+
+// Algunos emisores escapan el XML embebido dos veces (&amp;lt;) o dejan
+// entidades sin decodificar. Se intenta decodificar hasta 3 niveles.
+function decodeXmlEntities(str, maxPasses = 3) {
+  let value = String(str == null ? "" : str);
+  for (let i = 0; i < maxPasses; i++) {
+    const next = decodeXmlEntitiesOnce(value);
+    if (next === value) break;
+    value = next;
+  }
+  return value;
+}
+
+function escapeBareAmpersands(str) {
+  return String(str).replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9._-]*|#[0-9]+|#x[0-9a-fA-F]+);)/g, "&amp;");
+}
+
+function addMissingNamespaces(str) {
+  const xml = String(str);
+  const rootMatch = xml.match(/<([A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)(\s[^>]*)?>/);
+  if (!rootMatch) return xml;
+
+  const attrs = rootMatch[2] || "";
+  const declared = new Set(Array.from(attrs.matchAll(/xmlns:([\w.-]+)\s*=/g), (m) => m[1]));
+  const used = new Set(Array.from(xml.matchAll(/<\/?([\w.-]+):/g), (m) => m[1]));
+  const missing = Object.entries(FALLBACK_NAMESPACES)
+    .filter(([prefix]) => used.has(prefix) && !declared.has(prefix))
+    .map(([prefix, uri]) => ` xmlns:${prefix}="${uri}"`);
+
+  if (missing.length === 0) return xml;
+  return xml.replace(rootMatch[0], `<${rootMatch[1]}${missing.join("")}${attrs}>`);
+}
+
+function buildXmlCandidates(xmlString) {
+  const raw = String(xmlString == null ? "" : xmlString).trim();
+  if (!raw) return [];
+
+  const candidates = [];
+  const push = (value) => {
+    const text = String(value == null ? "" : value).trim();
+    if (text && !candidates.includes(text)) candidates.push(text);
+  };
+
+  push(raw);
+
+  // Texto antes de la declaración <?xml ... ?>
+  const declarationIndex = raw.indexOf("<?xml");
+  if (declarationIndex > 0) push(raw.slice(declarationIndex));
+
+  // XML escapado (&lt;Invoice...) una o varias veces
+  push(decodeXmlEntities(raw));
+
+  // Ampersands sueltos y prefijos sin declaración xmlns
+  for (const candidate of candidates.slice()) {
+    push(escapeBareAmpersands(candidate));
+    push(addMissingNamespaces(candidate));
+    push(addMissingNamespaces(escapeBareAmpersands(candidate)));
+  }
+
+  return candidates;
+}
+
+function parseXmlLenient(xmlString) {
+  const candidates = buildXmlCandidates(xmlString);
+  if (candidates.length === 0) return null;
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = new XMLParser(XML_PARSER_OPTIONS).parse(candidate);
+      if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
+        return parsed;
+      }
+    } catch (_) {
+      // se intenta con el siguiente candidato
+    }
+  }
+  return null;
+}
+
+function extractInvoiceFromText(value, depth = 0) {
+  if (depth > MAX_EMBED_DEPTH) return null;
+
+  const text = typeof value === "string" ? value : getText(value);
+  if (!text || typeof text !== "string") return null;
+
+  const trimmed = text.trim();
+  if (trimmed.length < 20) return null;
+  if (!trimmed.includes("<") && !trimmed.includes("&lt;")) return null;
+
+  const parsed = parseXmlLenient(trimmed);
+  if (!parsed) return null;
+
+  return parsed.Invoice || findInvoiceDeep(parsed, depth + 1);
+}
+
+function decodeBase64Xml(value) {
+  const text = (getText(value) || "").replace(/\s+/g, "");
+  if (text.length < 40 || text.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return "";
+
+  try {
+    const decoded = Buffer.from(text, "base64").toString("utf8");
+    return decoded.includes("<") ? decoded : "";
+  } catch (_) {
+    return "";
+  }
+}
+
 function extractPartyInfo(party) {
   if (!party) return {};
   const identifications = safeArray(party.PartyIdentification);
@@ -257,34 +390,146 @@ function extractQRCode(extensions) {
   return "";
 }
 
-function tryExtractInvoiceFromAttachment(attachment) {
-  if (!attachment) return null;
+function tryExtractInvoiceFromAttachment(attachment, depth = 0) {
+  if (!attachment || depth > MAX_EMBED_DEPTH) return null;
 
-  if (attachment.EmbeddedDocument) {
-    const embedded = attachment.EmbeddedDocument;
-    const invoice = embedded.Invoice ||
-                    findNestedInvoice(embedded);
-    if (invoice) return invoice;
-  }
+  // Un AttachedDocument puede traer varios <cac:Attachment> (factura + respuesta DIAN)
+  for (const att of safeArray(attachment)) {
+    if (!att || typeof att !== "object") continue;
 
-  if (attachment.ExternalReference?.Description) {
-    const xmlString = getText(attachment.ExternalReference.Description);
-    if (xmlString) {
-      try {
-        const subParser = new XMLParser(XML_PARSER_OPTIONS);
-        const subParsed = subParser.parse(xmlString);
-        return subParsed.Invoice || findNestedInvoice(subParsed);
-      } catch (e) {
-        console.error("Error al parsear Invoice embebido:", e.message);
-      }
+    for (const reference of safeArray(att.ExternalReference)) {
+      const description =
+        reference && typeof reference === "object" ? reference.Description : reference;
+      const invoice = extractInvoiceFromText(description, depth + 1);
+      if (invoice) return invoice;
     }
+
+    for (const binary of safeArray(att.EmbeddedDocumentBinaryObject)) {
+      const invoice = extractInvoiceFromText(decodeBase64Xml(binary), depth + 1);
+      if (invoice) return invoice;
+    }
+
+    if (att.EmbeddedDocument) {
+      const invoice =
+        typeof att.EmbeddedDocument === "string"
+          ? extractInvoiceFromText(att.EmbeddedDocument, depth + 1)
+          : findInvoiceDeep(att.EmbeddedDocument, depth + 1);
+      if (invoice) return invoice;
+    }
+
+    const nested = findInvoiceDeep(att, depth + 1);
+    if (nested) return nested;
   }
+
   return null;
 }
 
+function describeAttachmentNode(attachment) {
+  const parts = [];
+
+  for (const att of safeArray(attachment)) {
+    if (!att || typeof att !== "object") {
+      parts.push(`nodo tipo ${typeof att}`);
+      continue;
+    }
+
+    parts.push(`nodos ${Object.keys(att).join("/") || "(vacío)"}`);
+
+    for (const reference of safeArray(att.ExternalReference)) {
+      const description =
+        reference && typeof reference === "object" ? reference.Description : reference;
+      const text = typeof description === "string" ? description : getText(description);
+
+      if (!text) {
+        parts.push("Description vacía");
+        continue;
+      }
+
+      const preview = String(text).replace(/\s+/g, " ").trim().slice(0, 120);
+      parts.push(`Description de ${String(text).length} caracteres ("${preview}")`);
+    }
+
+    const binary = getText(att.EmbeddedDocumentBinaryObject);
+    if (binary) parts.push(`EmbeddedDocumentBinaryObject de ${binary.length} caracteres`);
+  }
+
+  return parts.join("; ");
+}
+
+const EMBEDDED_DOC_LABELS = {
+  Invoice: "factura (Invoice)",
+  CreditNote: "nota crédito (CreditNote)",
+  DebitNote: "nota débito (DebitNote)",
+  ApplicationResponse: "respuesta o acuse de la DIAN (ApplicationResponse)",
+  AttachedDocument: "documento contenedor (AttachedDocument)",
+};
+
+function detectEmbeddedDocumentType(attachment) {
+  for (const att of safeArray(attachment)) {
+    if (!att || typeof att !== "object") continue;
+
+    for (const reference of safeArray(att.ExternalReference)) {
+      const description =
+        reference && typeof reference === "object" ? reference.Description : reference;
+      const text = typeof description === "string" ? description : getText(description);
+      if (!text) continue;
+
+      const match = decodeXmlEntities(text).match(/<([A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)[\s/>]/);
+      if (match) return match[1].split(":").pop();
+    }
+  }
+
+  return "";
+}
+
+function buildInvoiceNotFoundMessage(rootKey, parsed) {
+  if (!rootKey) {
+    return (
+      "No se encontró un elemento Invoice, AttachedDocument o ApplicationResponse en el XML. " +
+      `Claves encontradas: ${Object.keys(parsed || {}).join(", ")}`
+    );
+  }
+
+  if (rootKey === "ApplicationResponse") {
+    return (
+      "El XML es una respuesta o acuse de la DIAN (ApplicationResponse) y no contiene la factura. " +
+      "Sube el AttachedDocument o el XML Invoice de la factura."
+    );
+  }
+
+  const doc = parsed[rootKey];
+  const attachment = doc && typeof doc === "object" ? doc.Attachment : null;
+
+  if (!attachment) {
+    return (
+      `No se pudo extraer el Invoice del XML (${rootKey}): el documento no tiene un nodo ` +
+      "Attachment con la factura embebida."
+    );
+  }
+
+  const embeddedType = detectEmbeddedDocumentType(attachment);
+  if (embeddedType && embeddedType !== "Invoice") {
+    const label = EMBEDDED_DOC_LABELS[embeddedType] || `documento tipo ${embeddedType}`;
+    return (
+      `El XML contiene una ${label}, no una factura de compra. ` +
+      "Este módulo solo registra facturas (Invoice); sube el XML de la factura."
+    );
+  }
+
+  return (
+    `No se pudo extraer el Invoice del XML (${rootKey}). ` +
+    `Contenido de Attachment: ${describeAttachmentNode(attachment)}. ` +
+    "El XML embebido no se pudo interpretar."
+  );
+}
+
 function parseInvoiceXML(xmlString) {
-  const parser = new XMLParser(XML_PARSER_OPTIONS);
-  const parsed = parser.parse(xmlString);
+  const parsed = parseXmlLenient(xmlString);
+  if (!parsed) {
+    throw new Error(
+      "El archivo no es un XML válido o está vacío. Verifica que sea el XML original de la factura."
+    );
+  }
 
   const rootKeys = Object.keys(parsed);
   const rootKey = rootKeys.find(
@@ -293,29 +538,27 @@ function parseInvoiceXML(xmlString) {
       k === "AttachedDocument" ||
       k === "ApplicationResponse"
   );
-  if (!rootKey) {
-    throw new Error(
-      `No se encontró un elemento Invoice, AttachedDocument o ApplicationResponse en el XML. ` +
-      `Claves encontradas: ${rootKeys.join(", ")}`
-    );
-  }
 
-  let invoice;
+  let invoice = null;
   if (rootKey === "Invoice") {
     invoice = parsed.Invoice;
   } else if (rootKey === "AttachedDocument") {
     const doc = parsed.AttachedDocument;
-    invoice = tryExtractInvoiceFromAttachment(doc.Attachment) ||
-              doc.Invoice ||
-              findNestedInvoice(doc);
+    invoice = tryExtractInvoiceFromAttachment(doc && doc.Attachment) ||
+              (doc && doc.Invoice) ||
+              findInvoiceDeep(doc);
   } else if (rootKey === "ApplicationResponse") {
     const doc = parsed.ApplicationResponse;
-    invoice = doc.Invoice ||
-              findNestedInvoice(doc);
+    invoice = (doc && doc.Invoice) ||
+              findInvoiceDeep(doc);
   }
 
   if (!invoice) {
-    throw new Error("No se pudo extraer el Invoice del XML");
+    invoice = findInvoiceDeep(parsed);
+  }
+
+  if (!invoice) {
+    throw new Error(buildInvoiceNotFoundMessage(rootKey, parsed));
   }
 
   const supplierParty = invoice.AccountingSupplierParty?.Party;
@@ -405,14 +648,27 @@ function parseInvoiceXML(xmlString) {
   };
 }
 
-function findNestedInvoice(obj) {
-  if (!obj || typeof obj !== "object") return null;
-  if (obj.Invoice) return obj.Invoice;
-  for (const key of Object.keys(obj)) {
-    if (typeof obj[key] === "object") {
-      const found = findNestedInvoice(obj[key]);
+function findInvoiceDeep(node, depth = 0) {
+  if (node == null || depth > MAX_EMBED_DEPTH) return null;
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findInvoiceDeep(item, depth + 1);
       if (found) return found;
     }
+    return null;
+  }
+
+  if (typeof node === "string") {
+    return extractInvoiceFromText(node, depth);
+  }
+
+  if (typeof node !== "object") return null;
+  if (node.Invoice) return node.Invoice;
+
+  for (const key of Object.keys(node)) {
+    const found = findInvoiceDeep(node[key], depth + 1);
+    if (found) return found;
   }
   return null;
 }

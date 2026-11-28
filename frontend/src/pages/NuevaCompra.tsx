@@ -166,7 +166,7 @@ export default function NuevaCompra() {
             />
             {loading && <p className="mt-2 text-blue-600">Procesando XML...</p>}
             {error && (
-              <p className="mt-2 text-red-600 font-medium">{error}</p>
+              <p className="mt-2 text-red-600 font-medium whitespace-pre-line">{error}</p>
             )}
             {guardado && (
               <p className="mt-2 text-green-600 font-medium">Compra registrada exitosamente</p>
