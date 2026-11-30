@@ -8,7 +8,9 @@ async function utilidad(req, res) {
 
   try {
     const facturaResult = await pool.query(
-      `SELECT id, numero_completo, valor_subtotal, valor_total_impuestos, valor_a_pagar
+      `SELECT id, numero_completo, valor_subtotal, valor_total_impuestos, valor_a_pagar,
+              COALESCE(valor_notas_credito, 0) AS valor_notas_credito,
+              (valor_a_pagar - COALESCE(valor_notas_credito, 0)) AS valor_neto
        FROM facturacion.ventas WHERE id = $1`,
       [factura_id]
     );
@@ -33,13 +35,13 @@ async function utilidad(req, res) {
     res.json({
       factura: facturaResult.rows[0],
       resumen: {
-        total_ingresos: parseFloat(facturaResult.rows[0].valor_a_pagar),
+        total_ingresos: parseFloat(facturaResult.rows[0].valor_neto),
         total_costo_inventario: totalCostoInventario,
         total_costo_directo: totalCostoDirecto,
         total_costos: totalCostoInventario + totalCostoDirecto,
         total_utilidad: totalUtilidad,
-        margen_porcentaje: facturaResult.rows[0].valor_a_pagar > 0
-          ? Math.round((totalUtilidad / facturaResult.rows[0].valor_a_pagar) * 10000) / 100
+        margen_porcentaje: facturaResult.rows[0].valor_neto > 0
+          ? Math.round((totalUtilidad / facturaResult.rows[0].valor_neto) * 10000) / 100
           : 0,
       },
       lineas,
@@ -73,7 +75,8 @@ async function utilidadFacturas(req, res) {
         v.numero_completo,
         v.fecha_emision::text,
         t.razon_social AS cliente,
-        v.valor_a_pagar::numeric AS total_ingresos,
+        (v.valor_a_pagar - COALESCE(v.valor_notas_credito, 0))::numeric AS total_ingresos,
+        COALESCE(v.valor_notas_credito, 0)::numeric AS total_notas_credito,
         COALESCE(SUM(ui.costo_inventario), 0)::numeric AS total_costo_inventario,
         COALESCE(SUM(ui.costo_directo), 0)::numeric AS total_costo_directo,
         COALESCE(SUM(ui.utilidad), 0)::numeric AS total_utilidad
@@ -83,7 +86,7 @@ async function utilidadFacturas(req, res) {
       LEFT JOIN facturacion.vw_utilidad_items ui ON ui.venta_item_id = fi.id
       WHERE v.estado NOT IN ('anulada', 'rechazada')
         AND ($1 = '' OR v.numero_completo ILIKE '%' || $1 || '%' OR t.razon_social ILIKE '%' || $1 || '%')
-      GROUP BY v.id, v.numero_completo, v.fecha_emision, t.razon_social, v.valor_a_pagar
+      GROUP BY v.id, v.numero_completo, v.fecha_emision, t.razon_social, v.valor_a_pagar, v.valor_notas_credito
       ORDER BY v.fecha_emision DESC
       LIMIT 200`,
       [q || '']

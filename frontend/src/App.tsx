@@ -21,6 +21,8 @@ import Gastos from "./pages/Gastos";
 import Compras from "./pages/Compras";
 import NuevaCompra from "./pages/NuevaCompra";
 import CompraDetalle from "./pages/CompraDetalle";
+import NotasCredito from "./pages/NotasCredito";
+import NuevaNotaCredito from "./pages/NuevaNotaCredito";
 import NuevaVenta from "./pages/NuevaVenta";
 import VentasItems from "./pages/VentasItems";
 import GastosPorVentaItem from "./pages/GastosPorVentaItem";
@@ -79,6 +81,8 @@ function FinancieroRoutes() {
         <Route path="compras" element={<ProtectedRoute permiso="compras.ver"><Compras /></ProtectedRoute>} />
         <Route path="nueva-compra" element={<ProtectedRoute permiso="compras.crear"><NuevaCompra /></ProtectedRoute>} />
         <Route path="compra/:id" element={<ProtectedRoute permiso="compras.ver"><CompraDetalle /></ProtectedRoute>} />
+        <Route path="notas-credito" element={<ProtectedRoute permiso="notas_credito.ver"><NotasCredito /></ProtectedRoute>} />
+        <Route path="notas-credito/nueva" element={<ProtectedRoute permiso="notas_credito.gestionar"><NuevaNotaCredito /></ProtectedRoute>} />
         <Route path="nueva-venta" element={<ProtectedRoute permiso="ventas.crear"><NuevaVenta /></ProtectedRoute>} />
         <Route path="nueva-venta/:id" element={<ProtectedRoute permiso="ventas.crear"><NuevaVenta /></ProtectedRoute>} />
         <Route path="ventas-items" element={<ProtectedRoute permiso="ventas.ver"><VentasItems /></ProtectedRoute>} />

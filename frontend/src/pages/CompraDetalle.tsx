@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import { usePermiso } from "../context/AuthContext";
+import {
+  clasesEstado,
+  etiquetaEstado,
+  formatFecha,
+  formatMoneda,
+  type FilaNotaCredito,
+} from "../lib/notasCredito";
 
 interface Linea {
   id: number;
@@ -24,6 +32,7 @@ interface FacturaCompraDetalle {
   valor_total_impuestos: string;
   valor_iva: string;
   valor_a_pagar: string;
+  valor_notas_credito: string;
   estado: string;
   proveedor: string;
   nit_proveedor: string;
@@ -51,21 +60,26 @@ const estadoBadge: Record<string, string> = {
 export default function CompraDetalle() {
   const { id } = useParams<{ id: string }>();
   const api = useApi();
+  const puedeVerNC = usePermiso("notas_credito.ver");
+  const puedeGestionarNC = usePermiso("notas_credito.gestionar");
   const [data, setData] = useState<FacturaCompraDetalle | null>(null);
+  const [notasCredito, setNotasCredito] = useState<FilaNotaCredito[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!id) return;
-    Promise.all([
-      api.get<FacturaCompraDetalle>(`/compras/${id}`),
-      api.get<Producto[]>("/productos"),
-    ])
-      .then(([d, p]) => { setData(d); setProductos(p); })
+    const detalle = api.get<FacturaCompraDetalle>(`/compras/${id}`);
+    const productos = api.get<Producto[]>("/productos");
+    const notas = puedeVerNC
+      ? api.get<FilaNotaCredito[]>("/notas-credito/compra", { factura_id: id }).catch(() => [])
+      : Promise.resolve<FilaNotaCredito[]>([]);
+    Promise.all([detalle, productos, notas])
+      .then(([d, p, nc]) => { setData(d); setProductos(p); setNotasCredito(nc); })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [api, id]);
+  }, [api, id, puedeVerNC]);
 
   if (loading) return <p className="text-gray-500">Cargando detalle...</p>;
   if (error) return <p className="text-red-600">{error}</p>;
@@ -73,12 +87,20 @@ export default function CompraDetalle() {
 
   return (
     <div className="max-w-4xl">
-      <div className="flex items-center gap-3 mb-6">
+      <div className="flex flex-wrap items-center gap-3 mb-6">
         <Link to="/financiero/compras" className="text-blue-600 hover:underline text-sm">&larr; Volver</Link>
         <h1 className="text-2xl font-bold text-gray-900">Compra {data.numero_completo}</h1>
         <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${estadoBadge[data.estado] || "bg-gray-100 text-gray-800"}`}>
           {data.estado.replace("_", " ")}
         </span>
+        {puedeGestionarNC && (
+          <Link
+            to={`/financiero/notas-credito/nueva?tipo=compra&factura_id=${data.id}`}
+            className="ml-auto px-4 py-2 text-sm rounded-lg bg-amber-500 text-white font-semibold hover:bg-amber-600 transition-colors"
+          >
+            + Registrar NC
+          </Link>
+        )}
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
@@ -161,8 +183,69 @@ export default function CompraDetalle() {
             <span>Total a pagar</span>
             <span>{formatCurrency(Number(data.valor_a_pagar))}</span>
           </div>
+          {Number(data.valor_notas_credito) > 0 && (
+            <div className="flex justify-between text-red-600">
+              <span>Notas crédito</span>
+              <span>-{formatCurrency(Number(data.valor_notas_credito))}</span>
+            </div>
+          )}
+          <div className="flex justify-between font-bold text-base border-t pt-2">
+            <span>Total neto</span>
+            <span>{formatCurrency(Number(data.valor_a_pagar) - Number(data.valor_notas_credito || 0))}</span>
+          </div>
         </div>
       </div>
+
+      {puedeVerNC && (
+        <div className="bg-white rounded-xl border border-gray-200 p-6 mt-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-800">Notas crédito</h2>
+            <Link
+              to={`/financiero/notas-credito?tipo=compra&q=${encodeURIComponent(data.numero_completo)}`}
+              className="text-sm text-blue-600 hover:underline"
+            >
+              Ver todas
+            </Link>
+          </div>
+          {notasCredito.length === 0 ? (
+            <p className="text-sm text-gray-400">Esta compra no tiene notas crédito registradas.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-gray-50 border-b text-left text-gray-600">
+                    <th className="p-2 font-semibold">N° NC</th>
+                    <th className="p-2 font-semibold">Fecha</th>
+                    <th className="p-2 font-semibold text-right">Valor</th>
+                    <th className="p-2 font-semibold">Estado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {notasCredito.map((nc) => (
+                    <tr key={nc.id} className="border-b">
+                      <td className="p-2">
+                        <Link
+                          to={`/financiero/notas-credito?tipo=compra&q=${encodeURIComponent(nc.numero)}`}
+                          className="font-medium text-blue-700 hover:underline"
+                        >
+                          {nc.numero}
+                        </Link>
+                      </td>
+                      <td className="p-2 text-gray-600">{formatFecha(nc.fecha_emision)}</td>
+                      <td className="p-2 text-right font-medium">{formatMoneda(nc.valor_total)}</td>
+                      <td className="p-2">
+                        <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${clasesEstado(nc.estado)}`}>
+                          {etiquetaEstado(nc.estado)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

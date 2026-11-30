@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import { usePermiso } from "../context/AuthContext";
+import {
+  clasesEstado,
+  etiquetaEstado,
+  formatFecha,
+  formatMoneda,
+  type FilaNotaCredito,
+} from "../lib/notasCredito";
 
 interface FacturaDetalle {
   id: number;
@@ -13,6 +21,8 @@ interface FacturaDetalle {
   receptor: string;
   nit_receptor: string;
   valor_a_pagar: string;
+  valor_notas_credito: string;
+  valor_neto: string;
   estado: string;
   observaciones: string | null;
   items: {
@@ -46,16 +56,24 @@ function formatCurrency(n: number): string {
 export default function Factura() {
   const { id } = useParams();
   const api = useApi();
+  const puedeVerNC = usePermiso("notas_credito.ver");
+  const puedeGestionarNC = usePermiso("notas_credito.gestionar");
   const [factura, setFactura] = useState<FacturaDetalle | null>(null);
+  const [notasCredito, setNotasCredito] = useState<FilaNotaCredito[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.get<FacturaDetalle>(`/facturas/${id}`)
-      .then(setFactura)
+    if (!id) return;
+    const detalle = api.get<FacturaDetalle>(`/facturas/${id}`);
+    const notas = puedeVerNC
+      ? api.get<FilaNotaCredito[]>("/notas-credito/venta", { factura_id: id }).catch(() => [])
+      : Promise.resolve<FilaNotaCredito[]>([]);
+    Promise.all([detalle, notas])
+      .then(([d, nc]) => { setFactura(d); setNotasCredito(nc); })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [api, id]);
+  }, [api, id, puedeVerNC]);
 
   if (loading) return <div className="p-8 text-center text-gray-500">Cargando...</div>;
   if (error) return <div className="p-8 text-center text-red-600">{error}</div>;
@@ -63,8 +81,16 @@ export default function Factura() {
 
   return (
     <div className="max-w-4xl">
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link to="/financiero/facturas" className="text-blue-600 hover:underline text-sm">&larr; Volver a facturas</Link>
+        {puedeGestionarNC && factura.cufe && (
+          <Link
+            to={`/financiero/notas-credito/nueva?tipo=venta&factura_id=${factura.id}`}
+            className="px-4 py-2 text-sm rounded-lg bg-amber-500 text-white font-semibold hover:bg-amber-600 transition-colors"
+          >
+            + Registrar nota crédito
+          </Link>
+        )}
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 p-6">
@@ -150,9 +176,70 @@ export default function Factura() {
               <span>TOTAL:</span>
               <span>{formatCurrency(Number(factura.valor_a_pagar))}</span>
             </div>
+            {Number(factura.valor_notas_credito) > 0 && (
+              <div className="flex justify-between text-red-600">
+                <span>Notas crédito:</span>
+                <span>-{formatCurrency(Number(factura.valor_notas_credito))}</span>
+              </div>
+            )}
+            <div className="flex justify-between font-bold text-base border-t pt-1 mt-1">
+              <span>VALOR NETO:</span>
+              <span>{formatCurrency(Number(factura.valor_neto ?? factura.valor_a_pagar))}</span>
+            </div>
           </div>
         </div>
       </div>
+
+      {puedeVerNC && (
+        <div className="bg-white rounded-xl border border-gray-200 p-6 mt-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-800">Notas crédito</h2>
+            <Link
+              to={`/financiero/notas-credito?tipo=venta&q=${encodeURIComponent(factura.numero_completo)}`}
+              className="text-sm text-blue-600 hover:underline"
+            >
+              Ver todas
+            </Link>
+          </div>
+          {notasCredito.length === 0 ? (
+            <p className="text-sm text-gray-400">Esta factura no tiene notas crédito registradas.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-gray-50 border-b text-left text-gray-600">
+                    <th className="p-2 font-semibold">N° NC</th>
+                    <th className="p-2 font-semibold">Fecha</th>
+                    <th className="p-2 font-semibold text-right">Valor</th>
+                    <th className="p-2 font-semibold">Estado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {notasCredito.map((nc) => (
+                    <tr key={nc.id} className="border-b">
+                      <td className="p-2">
+                        <Link
+                          to={`/financiero/notas-credito?tipo=venta&q=${encodeURIComponent(nc.numero)}`}
+                          className="font-medium text-blue-700 hover:underline"
+                        >
+                          {nc.numero}
+                        </Link>
+                      </td>
+                      <td className="p-2 text-gray-600">{formatFecha(nc.fecha_emision)}</td>
+                      <td className="p-2 text-right font-medium">{formatMoneda(nc.valor_total)}</td>
+                      <td className="p-2">
+                        <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${clasesEstado(nc.estado)}`}>
+                          {etiquetaEstado(nc.estado)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -11,6 +11,8 @@ interface FacturaResumen {
   receptor: string;
   nit_receptor: string | null;
   valor_a_pagar: string;
+  valor_notas_credito: string;
+  valor_neto: string;
   estado: string;
   cufe: string;
 }
@@ -29,6 +31,7 @@ const estadoBadge: Record<string, string> = {
   pagada: "bg-green-100 text-green-800",
   anulada: "bg-red-100 text-red-800",
   rechazada: "bg-red-100 text-red-800",
+  nota_credito_total: "bg-amber-100 text-amber-800",
 };
 
 type SortKey = "numero_completo" | "fecha_emision" | "receptor" | "valor_a_pagar" | "estado";
@@ -45,6 +48,7 @@ export default function Facturas() {
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const api = useApi();
   const puedeCrear = usePermiso("facturas.crear");
+  const puedeGestionarNC = usePermiso("notas_credito.gestionar");
 
   useEffect(() => {
     api.get<FacturaResumen[]>("/facturas")
@@ -109,12 +113,14 @@ export default function Facturas() {
       Cliente: f.receptor,
       "NIT Cliente": f.nit_receptor,
       Valor: Number(f.valor_a_pagar),
+      "Notas crédito": Number(f.valor_notas_credito || 0),
+      "Valor neto": Number(f.valor_neto || f.valor_a_pagar),
       Estado: f.estado.replace("_", " "),
     }));
 
     const ws = XLSX.utils.json_to_sheet(data);
     const colWidths = [
-      { wch: 18 }, { wch: 14 }, { wch: 30 }, { wch: 16 }, { wch: 16 }, { wch: 14 },
+      { wch: 18 }, { wch: 14 }, { wch: 30 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 14 },
     ];
     ws["!cols"] = colWidths;
 
@@ -226,7 +232,12 @@ export default function Facturas() {
                     <div className="text-xs text-gray-500">{f.nit_receptor}</div>
                   </td>
                   <td className="p-3 text-right font-medium">
-                    {formatCurrency(Number(f.valor_a_pagar))}
+                    <div>{formatCurrency(Number(f.valor_a_pagar))}</div>
+                    {Number(f.valor_notas_credito) > 0 && (
+                      <div className="text-xs font-normal text-red-600">
+                        NC: -{formatCurrency(Number(f.valor_notas_credito))}
+                      </div>
+                    )}
                   </td>
                   <td className="p-3">
                     <span
@@ -238,12 +249,22 @@ export default function Facturas() {
                     </span>
                   </td>
                   <td className="p-3">
-                    <Link
+                    <div className="flex gap-2">
+                      <Link
                         to={`/financiero/factura/${f.id}`}
-                      className="text-blue-600 hover:underline text-xs"
-                    >
-                      Ver
-                    </Link>
+                        className="text-blue-600 hover:underline text-xs"
+                      >
+                        Ver
+                      </Link>
+                      {puedeGestionarNC && f.cufe && (
+                        <Link
+                          to={`/financiero/notas-credito/nueva?tipo=venta&factura_id=${f.id}`}
+                          className="text-amber-700 hover:underline text-xs"
+                        >
+                          NC
+                        </Link>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

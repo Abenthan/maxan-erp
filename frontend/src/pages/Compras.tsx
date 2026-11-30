@@ -10,6 +10,7 @@ interface FacturaCompra {
   proveedor: string;
   nit_proveedor: string | null;
   valor_a_pagar: string;
+  valor_notas_credito: string;
   estado: string;
 }
 
@@ -173,7 +174,14 @@ export default function Compras() {
                   <div className="font-medium">{c.proveedor}</div>
                   <div className="text-xs text-gray-500">{c.nit_proveedor}</div>
                 </td>
-                <td className="p-3 text-right font-medium">{formatCurrency(Number(c.valor_a_pagar))}</td>
+                <td className="p-3 text-right font-medium">
+                  <div>{formatCurrency(Number(c.valor_a_pagar))}</div>
+                  {Number(c.valor_notas_credito) > 0 && (
+                    <div className="text-xs font-normal text-red-600">
+                      NC: -{formatCurrency(Number(c.valor_notas_credito))}
+                    </div>
+                  )}
+                </td>
                 <td className="p-3">
                   <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${estadoBadge[c.estado] || "bg-gray-100 text-gray-800"}`}>
                     {c.estado.replace("_", " ")}

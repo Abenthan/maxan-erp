@@ -22,6 +22,7 @@ const ALL_GROUPS: NavGroup[] = [
     bg: "bg-blue-50",
     items: [
       { to: "/financiero/facturas", label: "Facturación", icon: "📄", permiso: "facturas.ver" },
+      { to: "/financiero/notas-credito", label: "Notas crédito", icon: "🧾", permiso: "notas_credito.ver" },
       { to: "/financiero/ventas-items", label: "Ventas Items", icon: "📋", permiso: "ventas.ver" },
       { to: "/financiero/nueva-venta", label: "Nueva Venta", icon: "➕", permiso: "ventas.crear" },
       { to: "/financiero/terceros", label: "Terceros", icon: "👤", permiso: "terceros.ver" },

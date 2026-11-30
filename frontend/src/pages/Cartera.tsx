@@ -10,6 +10,8 @@ interface CarteraItem {
   fecha_vencimiento: string | null;
   fecha_vencimiento_pago: string | null;
   valor_a_pagar: string;
+  valor_notas_credito: string;
+  valor_neto: string;
   total_pagado: string;
   saldo_pendiente: string;
   cliente_id: number;
@@ -39,6 +41,7 @@ const estadoBadge: Record<string, string> = {
   "Vencida": "bg-red-100 text-red-800",
   "Sin vencimiento": "bg-gray-100 text-gray-800",
   "Pagada": "bg-blue-100 text-blue-800",
+  "Nota crédito": "bg-amber-100 text-amber-800",
 };
 
 const diasColor = (dias: number): string => {
@@ -88,12 +91,13 @@ export default function Cartera() {
     return itemsFiltrados.reduce(
       (acc, i) => ({
         valor: acc.valor + Number(i.valor_a_pagar),
+        nc: acc.nc + Number(i.valor_notas_credito || 0),
         pagado: acc.pagado + Number(i.total_pagado),
         saldo: acc.saldo + Number(i.saldo_pendiente),
       }),
-      { valor: 0, pagado: 0, saldo: 0 }
+      { valor: 0, nc: 0, pagado: 0, saldo: 0 }
     );
-  }, [items]);
+  }, [itemsFiltrados]);
 
   const [showModal, setShowModal] = useState(false);
   const [modalClienteId, setModalClienteId] = useState<number | null>(null);
@@ -253,6 +257,7 @@ export default function Cartera() {
               <option value="Al día">Al día</option>
               <option value="Vencida">Vencida</option>
               <option value="Sin vencimiento">Sin vencimiento</option>
+              <option value="Nota crédito">Nota crédito</option>
             </select>
           </div>
           <button
@@ -274,6 +279,7 @@ export default function Cartera() {
                 <th className="p-3 font-semibold text-gray-600">Emisión</th>
                 <th className="p-3 font-semibold text-gray-600">Vcto</th>
                 <th className="p-3 font-semibold text-gray-600 text-right">Original</th>
+                <th className="p-3 font-semibold text-gray-600 text-right">NC</th>
                 <th className="p-3 font-semibold text-gray-600 text-right">Pagado</th>
                 <th className="p-3 font-semibold text-gray-600 text-right">Saldo</th>
                 <th className="p-3 font-semibold text-gray-600 text-right">Días</th>
@@ -284,7 +290,7 @@ export default function Cartera() {
             <tbody>
               {itemsFiltrados.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-gray-400">{items.length === 0 ? "No hay facturas pendientes" : "Ninguna factura coincide con el filtro"}</td>
+                  <td colSpan={11} className="p-8 text-center text-gray-400">{items.length === 0 ? "No hay facturas pendientes" : "Ninguna factura coincide con el filtro"}</td>
                 </tr>
               ) : (
                 itemsFiltrados.map((it) => (
@@ -297,6 +303,9 @@ export default function Cartera() {
                     <td className="p-3 text-gray-600">{formatDate(it.fecha_emision)}</td>
                     <td className="p-3 text-gray-600">{it.fecha_vencimiento_pago ? formatDate(it.fecha_vencimiento_pago) : "-"}</td>
                     <td className="p-3 text-right">{formatCurrency(Number(it.valor_a_pagar))}</td>
+                    <td className="p-3 text-right text-red-600">
+                      {Number(it.valor_notas_credito) > 0 ? `-${formatCurrency(Number(it.valor_notas_credito))}` : "—"}
+                    </td>
                     <td className="p-3 text-right text-green-600">{formatCurrency(Number(it.total_pagado))}</td>
                     <td className="p-3 text-right font-medium">{formatCurrency(Number(it.saldo_pendiente))}</td>
                     <td className={`p-3 text-right ${diasColor(it.dias_vencida)}`}>
@@ -334,9 +343,12 @@ export default function Cartera() {
                 <tr>
                   <td colSpan={4} className="p-3 font-semibold text-gray-700">Totales</td>
                   <td className="p-3 text-right font-semibold">{formatCurrency(totales.valor)}</td>
+                  <td className="p-3 text-right font-semibold text-red-600">
+                    {totales.nc > 0 ? `-${formatCurrency(totales.nc)}` : "—"}
+                  </td>
                   <td className="p-3 text-right font-semibold text-green-600">{formatCurrency(totales.pagado)}</td>
                   <td className="p-3 text-right font-semibold text-purple-700">{formatCurrency(totales.saldo)}</td>
-                  <td colSpan={3}></td>
+                  <td colSpan={2}></td>
                 </tr>
               </tfoot>
             )}

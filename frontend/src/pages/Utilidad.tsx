@@ -7,6 +7,7 @@ interface FacturaUtilidad {
   fecha_emision: string;
   cliente: string;
   total_ingresos: number;
+  total_notas_credito: number;
   total_costo_inventario: number;
   total_costo_directo: number;
   total_utilidad: number;
@@ -16,6 +17,8 @@ interface LineaUtilidad {
   venta_item_id: number;
   descripcion: string;
   valor_linea: string;
+  valor_linea_bruto: string;
+  valor_notas_credito: string;
   producto_id: number | null;
   costo_inventario: string;
   costo_directo: string;
@@ -29,6 +32,8 @@ interface UtilidadFactura {
     valor_subtotal: string;
     valor_total_impuestos: string;
     valor_a_pagar: string;
+    valor_notas_credito: string;
+    valor_neto: string;
   };
   resumen: {
     total_ingresos: number;
@@ -158,6 +163,9 @@ export default function Utilidad() {
           <div className="bg-white rounded-xl border border-gray-200 p-4">
             <div className="text-xs text-gray-500 mb-1">Ingresos</div>
             <div className="font-semibold text-blue-600">{formatCurrency(resumen.total_ingresos)}</div>
+            {Number(factura.valor_notas_credito) > 0 && (
+              <div className="text-xs text-red-500 mt-1">NC: -{formatCurrency(Number(factura.valor_notas_credito))}</div>
+            )}
           </div>
           <div className="bg-white rounded-xl border border-gray-200 p-4">
             <div className="text-xs text-gray-500 mb-1">Costos</div>
@@ -203,7 +211,12 @@ export default function Utilidad() {
                       <tr key={l.venta_item_id} className="border-b hover:bg-gray-50">
                         <td className="p-3 text-gray-500">{i + 1}</td>
                         <td className="p-3">{l.descripcion}</td>
-                        <td className="p-3 text-right">{formatCurrency(Number(l.valor_linea))}</td>
+                        <td className="p-3 text-right">
+                          <div>{formatCurrency(Number(l.valor_linea))}</div>
+                          {Number(l.valor_notas_credito) > 0 && (
+                            <div className="text-xs text-red-500">NC: -{formatCurrency(Number(l.valor_notas_credito))}</div>
+                          )}
+                        </td>
                         <td className="p-3 text-right">{formatCurrency(Number(l.costo_inventario))}</td>
                         <td className="p-3 text-right">{formatCurrency(Number(l.costo_directo))}</td>
                         <td className={`p-3 text-right font-semibold ${util >= 0 ? "text-green-600" : "text-red-600"}`}>
@@ -283,7 +296,12 @@ export default function Utilidad() {
                         <td className="p-3 font-medium text-blue-600">{f.numero_completo}</td>
                         <td className="p-3 text-gray-500">{f.fecha_emision?.split("T")[0]}</td>
                         <td className="p-3">{f.cliente || "-"}</td>
-                        <td className="p-3 text-right">{formatCurrency(f.total_ingresos)}</td>
+                        <td className="p-3 text-right">
+                          <div>{formatCurrency(f.total_ingresos)}</div>
+                          {f.total_notas_credito > 0 && (
+                            <div className="text-xs text-red-500">NC: -{formatCurrency(f.total_notas_credito)}</div>
+                          )}
+                        </td>
                         <td className="p-3 text-right text-orange-600">{formatCurrency(f.total_costo_inventario)}</td>
                         <td className="p-3 text-right text-orange-600">{formatCurrency(f.total_costo_directo)}</td>
                         <td className={`p-3 text-right font-semibold ${util >= 0 ? "text-green-600" : "text-red-600"}`}>

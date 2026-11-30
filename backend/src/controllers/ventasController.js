@@ -317,10 +317,10 @@ async function update(req, res) {
     await client.query(
       `UPDATE facturacion.ventas SET
         fecha_emision = $1, valor_subtotal = $2, valor_a_pagar = $3,
-        saldo_pendiente = $4, receptor_id = $5, observaciones = $6,
-        moneda = $7, updated_at = now()
-       WHERE id = $8`,
-      [fecha_emision, subtotal, valorFinal, valorFinal, receptorId, observaciones || null, moneda || "COP", id]
+        receptor_id = $4, observaciones = $5,
+        moneda = $6, updated_at = now()
+       WHERE id = $7`,
+      [fecha_emision, subtotal, valorFinal, receptorId, observaciones || null, moneda || "COP", id]
     );
 
     await client.query(`DELETE FROM facturacion.ventas_items WHERE venta_id = $1`, [id]);
@@ -350,6 +350,7 @@ async function update(req, res) {
       itemsCreados.push(itemResult.rows[0]);
     }
 
+    await client.query("SELECT cartera.fn_recalcular_saldo($1)", [id]);
     await client.query("COMMIT");
 
     res.json({
@@ -385,6 +386,14 @@ async function remove(req, res) {
     }
     if (check.rows[0].cufe) {
       return res.status(400).json({ error: "No se puede eliminar una venta con factura electrónica" });
+    }
+
+    const notas = await client.query(
+      `SELECT COUNT(*)::int AS total FROM facturacion.notas_credito_venta WHERE venta_id = $1`,
+      [id]
+    );
+    if (notas.rows[0].total > 0) {
+      return res.status(409).json({ error: "No se puede eliminar una venta con notas crédito asociadas" });
     }
 
     await client.query("BEGIN");

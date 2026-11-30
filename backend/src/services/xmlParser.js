@@ -10,6 +10,8 @@ const XML_PARSER_OPTIONS = {
   isArray: (tagName) =>
     [
       "InvoiceLine",
+      "CreditNoteLine",
+      "DebitNoteLine",
       "TaxSubtotal",
       "UBLExtension",
       "AllowanceCharge",
@@ -49,6 +51,8 @@ const FALLBACK_NAMESPACES = {
   xades: "http://uri.etsi.org/01903/v1.3.2#",
   xades141: "http://uri.etsi.org/01903/v1.4.1#",
   fe: "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
+  nc: "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2",
+  dn: "urn:oasis:names:specification:ubl:schema:xsd:DebitNote-2",
 };
 
 function decodeXmlEntitiesOnce(str) {
@@ -154,6 +158,22 @@ function extractInvoiceFromText(value, depth = 0) {
   if (!parsed) return null;
 
   return parsed.Invoice || findInvoiceDeep(parsed, depth + 1);
+}
+
+function extractCreditNoteFromText(value, depth = 0) {
+  if (depth > MAX_EMBED_DEPTH) return null;
+
+  const text = typeof value === "string" ? value : getText(value);
+  if (!text || typeof text !== "string") return null;
+
+  const trimmed = text.trim();
+  if (trimmed.length < 20) return null;
+  if (!trimmed.includes("<") && !trimmed.includes("&lt;")) return null;
+
+  const parsed = parseXmlLenient(trimmed);
+  if (!parsed) return null;
+
+  return parsed.CreditNote || findCreditNoteDeep(parsed, depth + 1);
 }
 
 function decodeBase64Xml(value) {
@@ -300,6 +320,30 @@ function extractLines(invoiceLines) {
   return items;
 }
 
+function extractCreditNoteLines(creditNoteLines) {
+  const items = [];
+  const lines = safeArray(creditNoteLines);
+
+  for (const line of lines) {
+    const item = line.Item || {};
+    const price = line.Price || {};
+
+    items.push({
+      numero_linea: parseInt(getText(line.ID)) || 0,
+      descripcion: getText(item.Description) || "",
+      codigo_producto: getText(item.SellersItemIdentification?.ID) || "",
+      cantidad: parseFloat(getText(line.CreditedQuantity)) || 0,
+      unidad_medida: getAttr(line.CreditedQuantity, "unitCode") || "UND",
+      valor_unitario: parseFloat(getText(price.PriceAmount)) || 0,
+      porcentaje_descuento: 0,
+      valor_descuento: 0,
+      valor_linea: parseFloat(getText(line.LineExtensionAmount)) || 0,
+    });
+  }
+
+  return items;
+}
+
 function extractWithholdingTax(withholdingTotal, invoiceLines) {
   let valor_retencion_fuente = 0;
   let valor_retencion_iva = 0;
@@ -424,6 +468,39 @@ function tryExtractInvoiceFromAttachment(attachment, depth = 0) {
   return null;
 }
 
+function tryExtractCreditNoteFromAttachment(attachment, depth = 0) {
+  if (!attachment || depth > MAX_EMBED_DEPTH) return null;
+
+  for (const att of safeArray(attachment)) {
+    if (!att || typeof att !== "object") continue;
+
+    for (const reference of safeArray(att.ExternalReference)) {
+      const description =
+        reference && typeof reference === "object" ? reference.Description : reference;
+      const creditNote = extractCreditNoteFromText(description, depth + 1);
+      if (creditNote) return creditNote;
+    }
+
+    for (const binary of safeArray(att.EmbeddedDocumentBinaryObject)) {
+      const creditNote = extractCreditNoteFromText(decodeBase64Xml(binary), depth + 1);
+      if (creditNote) return creditNote;
+    }
+
+    if (att.EmbeddedDocument) {
+      const creditNote =
+        typeof att.EmbeddedDocument === "string"
+          ? extractCreditNoteFromText(att.EmbeddedDocument, depth + 1)
+          : findCreditNoteDeep(att.EmbeddedDocument, depth + 1);
+      if (creditNote) return creditNote;
+    }
+
+    const nested = findCreditNoteDeep(att, depth + 1);
+    if (nested) return nested;
+  }
+
+  return null;
+}
+
 function describeAttachmentNode(attachment) {
   const parts = [];
 
@@ -518,6 +595,61 @@ function buildInvoiceNotFoundMessage(rootKey, parsed) {
 
   return (
     `No se pudo extraer el Invoice del XML (${rootKey}). ` +
+    `Contenido de Attachment: ${describeAttachmentNode(attachment)}. ` +
+    "El XML embebido no se pudo interpretar."
+  );
+}
+
+function buildCreditNoteNotFoundMessage(rootKey, parsed) {
+  if (!rootKey) {
+    return (
+      "No se encontró un elemento CreditNote, AttachedDocument o ApplicationResponse en el XML. " +
+      `Claves encontradas: ${Object.keys(parsed || {}).join(", ")}`
+    );
+  }
+
+  if (rootKey === "DebitNote") {
+    return (
+      "El XML es una nota débito (DebitNote). " +
+      "Esta versión solo registra notas crédito (CreditNote)."
+    );
+  }
+
+  if (rootKey === "Invoice") {
+    return (
+      "El XML es una factura (Invoice), no una nota crédito. " +
+      "Usa el módulo de facturación para registrar facturas."
+    );
+  }
+
+  if (rootKey === "ApplicationResponse") {
+    return (
+      "El XML es una respuesta o acuse de la DIAN (ApplicationResponse) y no contiene la nota crédito. " +
+      "Sube el AttachedDocument o el XML CreditNote de la nota crédito."
+    );
+  }
+
+  const doc = parsed[rootKey];
+  const attachment = doc && typeof doc === "object" ? doc.Attachment : null;
+
+  if (!attachment) {
+    return (
+      `No se pudo extraer el CreditNote del XML (${rootKey}): el documento no tiene un nodo ` +
+      "Attachment con la nota crédito embebida."
+    );
+  }
+
+  const embeddedType = detectEmbeddedDocumentType(attachment);
+  if (embeddedType && embeddedType !== "CreditNote") {
+    const label = EMBEDDED_DOC_LABELS[embeddedType] || `documento tipo ${embeddedType}`;
+    return (
+      `El XML contiene una ${label}, no una nota crédito. ` +
+      "Este módulo solo registra notas crédito (CreditNote)."
+    );
+  }
+
+  return (
+    `No se pudo extraer el CreditNote del XML (${rootKey}). ` +
     `Contenido de Attachment: ${describeAttachmentNode(attachment)}. ` +
     "El XML embebido no se pudo interpretar."
   );
@@ -673,4 +805,132 @@ function findInvoiceDeep(node, depth = 0) {
   return null;
 }
 
-module.exports = { parseInvoiceXML };
+function findCreditNoteDeep(node, depth = 0) {
+  if (node == null || depth > MAX_EMBED_DEPTH) return null;
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findCreditNoteDeep(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  if (typeof node === "string") {
+    return extractCreditNoteFromText(node, depth);
+  }
+
+  if (typeof node !== "object") return null;
+  if (node.CreditNote) return node.CreditNote;
+
+  for (const key of Object.keys(node)) {
+    const found = findCreditNoteDeep(node[key], depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+function parseCreditNoteXML(xmlString) {
+  const parsed = parseXmlLenient(xmlString);
+  if (!parsed) {
+    throw new Error(
+      "El archivo no es un XML válido o está vacío. Verifica que sea el XML original de la nota crédito."
+    );
+  }
+
+  const rootKey = Object.keys(parsed).find(
+    (k) =>
+      k === "CreditNote" ||
+      k === "AttachedDocument" ||
+      k === "ApplicationResponse" ||
+      k === "DebitNote" ||
+      k === "Invoice"
+  );
+
+  let creditNote = null;
+  if (rootKey === "CreditNote") {
+    creditNote = parsed.CreditNote;
+  } else if (rootKey === "AttachedDocument") {
+    const doc = parsed.AttachedDocument;
+    creditNote =
+      tryExtractCreditNoteFromAttachment(doc && doc.Attachment) ||
+      (doc && doc.CreditNote) ||
+      findCreditNoteDeep(doc);
+  } else if (rootKey === "ApplicationResponse") {
+    const doc = parsed.ApplicationResponse;
+    creditNote = (doc && doc.CreditNote) || findCreditNoteDeep(doc);
+  }
+
+  if (!creditNote) {
+    creditNote = findCreditNoteDeep(parsed);
+  }
+
+  if (!creditNote) {
+    throw new Error(buildCreditNoteNotFoundMessage(rootKey, parsed));
+  }
+
+  const supplierParty = creditNote.AccountingSupplierParty?.Party;
+  const customerParty = creditNote.AccountingCustomerParty?.Party;
+  const monetaryTotal = creditNote.LegalMonetaryTotal;
+  const taxTotal = creditNote.TaxTotal;
+  const creditNoteLines = creditNote.CreditNoteLine;
+
+  const emisor = extractPartyInfo(supplierParty);
+  const receptor = extractPartyInfo(customerParty);
+  const totals = extractTotals(monetaryTotal);
+  const { taxes, valor_total_impuestos, valor_iva, valor_inc, valor_ica } =
+    extractTaxes(taxTotal, creditNoteLines);
+  const items = extractCreditNoteLines(creditNoteLines);
+
+  const billingRefs = safeArray(creditNote.BillingReference);
+  const billingRef = billingRefs[0] || {};
+  const invoiceRef = billingRef.InvoiceDocumentReference || {};
+  const discrepancy = creditNote.DiscrepancyResponse || {};
+
+  const cude =
+    getText(creditNote.UUID) ||
+    getText(creditNote.CUDE) ||
+    getText(creditNote.CUFE) ||
+    "";
+  const numeroCompleto = getText(creditNote.ID) || "";
+
+  return {
+    cude,
+    numero: numeroCompleto,
+    numero_completo: numeroCompleto,
+    tipo_nota_code: getText(creditNote.CreditNoteTypeCode) || "91",
+    customization_id: getText(creditNote.CustomizationID) || "",
+    fecha_emision: getText(creditNote.IssueDate) || "",
+    hora_emision: getText(creditNote.IssueTime) || "",
+    moneda: getText(creditNote.DocumentCurrencyCode) || "COP",
+    ...totals,
+    valor_total: totals.valor_a_pagar || 0,
+    valor_total_impuestos,
+    valor_iva,
+    valor_inc,
+    valor_ica,
+    motivo: getText(creditNote.Note) || "",
+    response_code: getText(discrepancy.ResponseCode) || "",
+    response_description: getText(discrepancy.Description) || "",
+    ref_factura_numero:
+      getText(invoiceRef.ID) || getText(discrepancy.ReferenceID) || "",
+    ref_factura_cude:
+      getText(invoiceRef.UUID) ||
+      getText(invoiceRef.CUDE) ||
+      getText(invoiceRef.CUFE) ||
+      "",
+    ref_factura_fecha: getText(invoiceRef.IssueDate) || "",
+    emisor,
+    receptor,
+    items,
+    impuestos: taxes,
+  };
+}
+
+function parseDebitNoteXML() {
+  throw new Error(
+    "Las notas débito no están soportadas en esta versión. Usa el módulo de notas crédito."
+  );
+}
+
+module.exports = { parseInvoiceXML, parseCreditNoteXML, parseDebitNoteXML };

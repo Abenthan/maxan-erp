@@ -4,6 +4,7 @@ import { useApi } from "../context/ApiContext";
 interface DashboardData {
   resumen: {
     total_ventas: number;
+    total_notas_credito: number;
     cantidad_ventas: number;
     total_gastos: number;
     cantidad_gastos: number;
@@ -14,7 +15,7 @@ interface DashboardData {
   gastos_por_mes: { mes: string; cantidad: number; total: number }[];
   gastos_por_clasificacion: { clasificacion: string; cantidad: number; total: number }[];
   top_clientes: { cliente_id: number; razon_social: string; cantidad_facturas: number; total_ventas: number }[];
-  ultimas_facturas: { id: number; numero_completo: string; fecha_emision: string; cliente: string; valor_a_pagar: number }[];
+  ultimas_facturas: { id: number; numero_completo: string; fecha_emision: string; cliente: string; valor_a_pagar: number; valor_notas_credito: number; valor_neto: number }[];
   clientes: { id: number; razon_social: string; numero_documento: string }[];
   productos_utilidad: {
     producto_id: number; codigo: string; nombre: string;
@@ -155,6 +156,11 @@ export default function Dashboard() {
               <div className="text-xs text-gray-500 mb-1">Ventas</div>
               <div className="text-2xl font-bold text-blue-600">{formatCurrency(data.resumen.total_ventas)}</div>
               <div className="text-xs text-gray-400 mt-1">{data.resumen.cantidad_ventas} facturas</div>
+              {data.resumen.total_notas_credito > 0 && (
+                <div className="text-xs text-red-500 mt-1">
+                  NC: -{formatCurrency(data.resumen.total_notas_credito)}
+                </div>
+              )}
             </div>
             <div className="bg-white rounded-xl border border-gray-200 p-5">
               <div className="text-xs text-gray-500 mb-1">Gastos</div>
@@ -330,7 +336,12 @@ export default function Dashboard() {
                           <td className="py-2 text-gray-800 font-medium">{f.numero_completo}</td>
                           <td className="py-2 text-gray-600">{f.cliente}</td>
                           <td className="py-2 text-gray-500">{formatDate(f.fecha_emision)}</td>
-                          <td className="py-2 text-right font-medium">{formatCurrency(f.valor_a_pagar)}</td>
+                          <td className="py-2 text-right font-medium">
+                            <div>{formatCurrency(f.valor_neto)}</div>
+                            {f.valor_notas_credito > 0 && (
+                              <div className="text-xs font-normal text-red-500">NC: -{formatCurrency(f.valor_notas_credito)}</div>
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>

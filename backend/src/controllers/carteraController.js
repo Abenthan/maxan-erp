@@ -223,6 +223,15 @@ async function anularPago(req, res) {
       );
     }
 
+    const ventasAfectadas = [...new Set(aplicaciones.rows.map((app) => app.venta_id))];
+    for (const ventaId of ventasAfectadas) {
+      await client.query(
+        "UPDATE facturacion.ventas SET valor_retencion_fuente = 0 WHERE id = $1",
+        [ventaId]
+      );
+      await client.query("SELECT cartera.fn_recalcular_saldo($1)", [ventaId]);
+    }
+
     await client.query(
       "UPDATE cartera.pagos SET anulado = TRUE, observaciones = COALESCE(observaciones || ' | ', '') || 'ANULADO', updated_at = now() WHERE id = $1",
       [id]
@@ -335,6 +344,8 @@ async function getFacturasPendientesCliente(req, res) {
     const result = await pool.query(
       `SELECT v.id AS venta_id, v.numero_completo, v.fecha_emision,
               v.fecha_vencimiento_pago, v.valor_a_pagar,
+              COALESCE(v.valor_notas_credito, 0) AS valor_notas_credito,
+              (v.valor_a_pagar - COALESCE(v.valor_notas_credito, 0)) AS valor_neto,
               v.valor_retencion_fuente,
               COALESCE(v.saldo_pendiente, v.valor_a_pagar) AS saldo_pendiente
        FROM facturacion.ventas v
