@@ -42,6 +42,7 @@ const ALL_GROUPS: NavGroup[] = [
     items: [
       { to: "/financiero/cartera", label: "Cartera", icon: "📋", permiso: "cartera.ver" },
       { to: "/financiero/cartera/pagos", label: "Pagos", icon: "💳", permiso: "cartera.ver" },
+      { to: "/financiero/cartera/anticipos", label: "Anticipos", icon: "💸", permiso: "cartera.ver" },
       { to: "/financiero/cartera/retenciones", label: "Retenciones", icon: "🧾", permiso: "cartera.ver" },
     ],
   },

@@ -86,6 +86,31 @@ async function createPago(req, res) {
 
     await client.query("BEGIN");
 
+    // Validar que lo aplicado no supere el saldo real de cada factura.
+    // Se agrega por venta porque la UNIQUE(pago_id, venta_id) impide duplicados.
+    const porVenta = new Map();
+    for (const app of aplicaciones) {
+      const monto = parseFloat(app.valor_aplicado) || 0;
+      if (!app.venta_id || monto <= 0) continue;
+      porVenta.set(app.venta_id, (porVenta.get(app.venta_id) || 0) + monto);
+    }
+    for (const [ventaId, monto] of porVenta) {
+      const ventaSaldo = await client.query(
+        "SELECT COALESCE(saldo_pendiente, valor_a_pagar) AS saldo FROM facturacion.ventas WHERE id = $1",
+        [ventaId]
+      );
+      if (ventaSaldo.rows.length === 0) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: `La factura ${ventaId} no existe` });
+      }
+      if (monto > Number(ventaSaldo.rows[0].saldo) + 0.01) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: `El valor aplicado a la factura ${ventaId} supera su saldo pendiente`,
+        });
+      }
+    }
+
     // Guardar retención a nivel factura
     for (const app of aplicaciones) {
       const retencion = parseFloat(app.retencion) || 0;
@@ -207,6 +232,11 @@ async function anularPago(req, res) {
     }
     if (existente.rows[0].anulado) {
       return res.status(400).json({ error: "El pago ya está anulado" });
+    }
+    if (existente.rows[0].es_anticipo) {
+      return res.status(400).json({
+        error: "Este registro es un anticipo. Anúlalo desde /cartera/anticipos/:id/anular",
+      });
     }
 
     await client.query("BEGIN");
@@ -388,6 +418,337 @@ async function listRetenciones(req, res) {
   }
 }
 
+// ------------------------------------------------------------------
+// Anticipos de clientes (cobros sin aplicar a facturas)
+// ------------------------------------------------------------------
+
+async function listAnticipos(req, res) {
+  const pool = getPool(req);
+  const { cliente_id, estado, fecha_desde, fecha_hasta, incluir_anulados } = req.query;
+
+  try {
+    let sql = "SELECT * FROM cartera.vw_anticipos WHERE 1=1";
+    const params = [];
+    let idx = 1;
+
+    if (cliente_id) {
+      sql += ` AND cliente_id = $${idx++}`;
+      params.push(cliente_id);
+    }
+    if (estado) {
+      sql += ` AND estado = $${idx++}`;
+      params.push(estado);
+    }
+    if (fecha_desde) {
+      sql += ` AND fecha_pago >= $${idx++}`;
+      params.push(fecha_desde);
+    }
+    if (fecha_hasta) {
+      sql += ` AND fecha_pago <= $${idx++}`;
+      params.push(fecha_hasta);
+    }
+    if (!estado && incluir_anulados !== "true") {
+      sql += " AND NOT anulado";
+    }
+
+    sql += " ORDER BY fecha_pago DESC, id DESC";
+
+    const result = await pool.query(sql, params);
+    res.json(result.rows);
+  } catch (error) {
+    console.error("Error al listar anticipos:", error.message);
+    res.status(500).json({ error: error.message });
+  }
+}
+
+async function getAnticipo(req, res) {
+  const pool = getPool(req);
+  try {
+    const { id } = req.params;
+    const anticipo = await pool.query("SELECT * FROM cartera.vw_anticipos WHERE id = $1", [id]);
+    if (anticipo.rows.length === 0) {
+      return res.status(404).json({ error: "Anticipo no encontrado" });
+    }
+
+    const aplicaciones = await pool.query(
+      `SELECT pa.id, pa.venta_id, pa.valor_aplicado, pa.created_at,
+              v.numero_completo AS factura_numero, v.fecha_emision AS factura_fecha,
+              v.valor_a_pagar,
+              COALESCE(v.valor_notas_credito, 0) AS valor_notas_credito,
+              COALESCE(v.saldo_pendiente, v.valor_a_pagar) AS saldo_pendiente,
+              v.estado
+         FROM cartera.pago_aplicaciones pa
+         JOIN facturacion.ventas v ON v.id = pa.venta_id
+        WHERE pa.pago_id = $1
+        ORDER BY pa.id`,
+      [id]
+    );
+
+    res.json({ ...anticipo.rows[0], aplicaciones: aplicaciones.rows });
+  } catch (error) {
+    console.error("Error al obtener anticipo:", error.message);
+    res.status(500).json({ error: error.message });
+  }
+}
+
+async function createAnticipo(req, res) {
+  const pool = getPool(req);
+  const { cliente_id, medio_pago_id, referencia, fecha_pago, valor_total, observaciones } = req.body;
+  const valor = Number(valor_total);
+
+  if (!cliente_id) {
+    return res.status(400).json({ error: "El cliente es obligatorio" });
+  }
+  if (!Number.isFinite(valor) || valor <= 0) {
+    return res.status(400).json({ error: "El valor del anticipo debe ser mayor a 0" });
+  }
+
+  try {
+    const tercero = await pool.query(
+      "SELECT id, es_cliente FROM generales.terceros WHERE id = $1",
+      [cliente_id]
+    );
+    if (tercero.rows.length === 0) {
+      return res.status(400).json({ error: "El cliente no existe" });
+    }
+    if (!tercero.rows[0].es_cliente) {
+      return res.status(400).json({ error: "El anticipo solo puede registrarse para clientes" });
+    }
+
+    const result = await pool.query(
+      `INSERT INTO cartera.pagos
+         (cliente_id, medio_pago_id, referencia, fecha_pago, valor_total, observaciones, es_anticipo)
+       VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+       RETURNING id`,
+      [
+        cliente_id,
+        medio_pago_id || null,
+        referencia || null,
+        fecha_pago || new Date(),
+        valor,
+        observaciones || null,
+      ]
+    );
+
+    const creado = await pool.query("SELECT * FROM cartera.vw_anticipos WHERE id = $1", [result.rows[0].id]);
+    res.status(201).json(creado.rows[0]);
+  } catch (error) {
+    if (error.code === "23503") {
+      return res.status(400).json({ error: "El cliente o el medio de pago no existen" });
+    }
+    console.error("Error al crear anticipo:", error.message);
+    res.status(500).json({ error: error.message });
+  }
+}
+
+async function aplicarAnticipo(req, res) {
+  const pool = getPool(req);
+  const client = await pool.connect();
+
+  try {
+    const { id } = req.params;
+    const { aplicaciones } = req.body;
+
+    if (!Array.isArray(aplicaciones) || aplicaciones.length === 0) {
+      return res.status(400).json({ error: "Debe indicar al menos una factura a aplicar" });
+    }
+
+    // Agregar montos por factura (UNIQUE(pago_id, venta_id) lo exige).
+    const porVenta = new Map();
+    for (const app of aplicaciones) {
+      const ventaId = parseInt(app.venta_id, 10);
+      const monto = Number(app.valor_aplicado);
+      if (!ventaId || !Number.isFinite(monto) || monto <= 0) {
+        return res.status(400).json({ error: "Cada aplicación requiere venta_id y valor_aplicado > 0" });
+      }
+      porVenta.set(ventaId, (porVenta.get(ventaId) || 0) + monto);
+    }
+
+    await client.query("BEGIN");
+
+    const pagoRes = await client.query(
+      "SELECT * FROM cartera.pagos WHERE id = $1 AND es_anticipo FOR UPDATE",
+      [id]
+    );
+    if (pagoRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Anticipo no encontrado" });
+    }
+    const pago = pagoRes.rows[0];
+    if (pago.anulado) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "El anticipo está anulado" });
+    }
+
+    const aplicadoRes = await client.query(
+      "SELECT COALESCE(SUM(valor_aplicado), 0) AS aplicado FROM cartera.pago_aplicaciones WHERE pago_id = $1",
+      [id]
+    );
+    const disponible = Number(pago.valor_total) - Number(aplicadoRes.rows[0].aplicado);
+    let totalNuevo = 0;
+    for (const monto of porVenta.values()) totalNuevo += monto;
+
+    if (totalNuevo > disponible + 0.01) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        error: `El anticipo solo tiene ${disponible.toFixed(2)} disponible`,
+      });
+    }
+
+    for (const [ventaId, monto] of porVenta) {
+      const ventaRes = await client.query(
+        `SELECT id, receptor_id, estado,
+                COALESCE(saldo_pendiente, valor_a_pagar) AS saldo_pendiente
+           FROM facturacion.ventas
+          WHERE id = $1
+          FOR UPDATE`,
+        [ventaId]
+      );
+      if (ventaRes.rows.length === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: `La factura ${ventaId} no existe` });
+      }
+      const venta = ventaRes.rows[0];
+
+      if (Number(venta.receptor_id) !== Number(pago.cliente_id)) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: `La factura ${ventaId} no pertenece al cliente del anticipo` });
+      }
+      if (["anulada", "rechazada"].includes(venta.estado)) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: `La factura ${ventaId} está ${venta.estado}` });
+      }
+
+      const saldo = Number(venta.saldo_pendiente);
+      if (saldo <= 0.01) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: `La factura ${ventaId} ya está pagada` });
+      }
+      if (monto > saldo + 0.01) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: `El valor a aplicar supera el saldo de la factura ${ventaId}` });
+      }
+    }
+
+    for (const [ventaId, monto] of porVenta) {
+      const existente = await client.query(
+        "SELECT id FROM cartera.pago_aplicaciones WHERE pago_id = $1 AND venta_id = $2",
+        [id, ventaId]
+      );
+      if (existente.rows.length > 0) {
+        await client.query(
+          "UPDATE cartera.pago_aplicaciones SET valor_aplicado = valor_aplicado + $1 WHERE id = $2",
+          [monto, existente.rows[0].id]
+        );
+        await client.query("SELECT cartera.fn_recalcular_saldo($1)", [ventaId]);
+      } else {
+        await client.query(
+          "INSERT INTO cartera.pago_aplicaciones (pago_id, venta_id, valor_aplicado) VALUES ($1, $2, $3)",
+          [id, ventaId, monto]
+        );
+      }
+    }
+
+    await client.query("COMMIT");
+
+    const actualizado = await pool.query("SELECT * FROM cartera.vw_anticipos WHERE id = $1", [id]);
+    res.json(actualizado.rows[0]);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Error al aplicar anticipo:", error.message);
+    res.status(500).json({ error: error.message });
+  } finally {
+    client.release();
+  }
+}
+
+async function desaplicarAnticipo(req, res) {
+  const pool = getPool(req);
+  const client = await pool.connect();
+
+  try {
+    const { id, aplicacion_id } = req.params;
+    await client.query("BEGIN");
+
+    const pagoRes = await client.query(
+      "SELECT id, es_anticipo FROM cartera.pagos WHERE id = $1 FOR UPDATE",
+      [id]
+    );
+    if (pagoRes.rows.length === 0 || !pagoRes.rows[0].es_anticipo) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Anticipo no encontrado" });
+    }
+
+    const borrada = await client.query(
+      "DELETE FROM cartera.pago_aplicaciones WHERE id = $1 AND pago_id = $2 RETURNING venta_id",
+      [aplicacion_id, id]
+    );
+    if (borrada.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Aplicación no encontrada" });
+    }
+
+    await client.query("SELECT cartera.fn_recalcular_saldo($1)", [borrada.rows[0].venta_id]);
+    await client.query("COMMIT");
+
+    res.json({ success: true, message: "Aplicación revertida" });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Error al desaplicar anticipo:", error.message);
+    res.status(500).json({ error: error.message });
+  } finally {
+    client.release();
+  }
+}
+
+async function anularAnticipo(req, res) {
+  const pool = getPool(req);
+  const client = await pool.connect();
+
+  try {
+    const { id } = req.params;
+    await client.query("BEGIN");
+
+    const pagoRes = await client.query(
+      "SELECT * FROM cartera.pagos WHERE id = $1 AND es_anticipo FOR UPDATE",
+      [id]
+    );
+    if (pagoRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Anticipo no encontrado" });
+    }
+    if (pagoRes.rows[0].anulado) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "El anticipo ya está anulado" });
+    }
+
+    const aplicaciones = await client.query(
+      "SELECT COUNT(*)::int AS total FROM cartera.pago_aplicaciones WHERE pago_id = $1",
+      [id]
+    );
+    if (aplicaciones.rows[0].total > 0) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        error: "El anticipo tiene aplicaciones. Desaplícalas antes de anularlo.",
+      });
+    }
+
+    await client.query(
+      "UPDATE cartera.pagos SET anulado = TRUE, observaciones = COALESCE(observaciones || ' | ', '') || 'ANULADO', updated_at = now() WHERE id = $1",
+      [id]
+    );
+    await client.query("COMMIT");
+
+    res.json({ success: true, message: "Anticipo anulado correctamente" });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Error al anular anticipo:", error.message);
+    res.status(500).json({ error: error.message });
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
   listPagos,
   getPago,
@@ -400,4 +761,10 @@ module.exports = {
   listClientesConDeuda,
   getFacturasPendientesCliente,
   listRetenciones,
+  listAnticipos,
+  getAnticipo,
+  createAnticipo,
+  aplicarAnticipo,
+  desaplicarAnticipo,
+  anularAnticipo,
 };

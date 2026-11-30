@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
 import { usePermiso } from "../context/AuthContext";
 
@@ -13,6 +14,9 @@ interface Pago {
   cliente: string;
   nit_cliente: string | null;
   facturas_aplicadas: number;
+  total_aplicado?: string;
+  sin_aplicar?: string;
+  es_anticipo?: boolean;
 }
 
 interface PagoDetalle extends Pago {
@@ -49,6 +53,7 @@ const mediosPermitidos = ["Efectivo", "Transferencia Bancaria"];
 
 export default function Pagos() {
   const api = useApi();
+  const navigate = useNavigate();
   const puedeGestionar = usePermiso("cartera.gestionar");
   const [pagos, setPagos] = useState<Pago[]>([]);
   const [mediosPago, setMediosPago] = useState<MedioPago[]>([]);
@@ -215,20 +220,25 @@ export default function Pagos() {
                 <th className="p-3 font-semibold text-gray-600">Referencia</th>
                 <th className="p-3 font-semibold text-gray-600 text-right">Valor</th>
                 <th className="p-3 font-semibold text-gray-600 text-right">Facturas</th>
+                <th className="p-3 font-semibold text-gray-600 text-right">Sin aplicar</th>
                 <th className="p-3 font-semibold text-gray-600">Estado</th>
               </tr>
             </thead>
             <tbody>
               {loading && pagos.length === 0 ? (
-                <tr><td colSpan={7} className="p-8 text-center text-gray-400">Cargando...</td></tr>
+                <tr><td colSpan={8} className="p-8 text-center text-gray-400">Cargando...</td></tr>
               ) : pagosFiltrados.length === 0 ? (
-                <tr><td colSpan={7} className="p-8 text-center text-gray-400">{pagos.length === 0 ? "No hay pagos registrados" : "No se encontraron pagos con esos filtros"}</td></tr>
+                <tr><td colSpan={8} className="p-8 text-center text-gray-400">{pagos.length === 0 ? "No hay pagos registrados" : "No se encontraron pagos con esos filtros"}</td></tr>
               ) : (
                 pagosFiltrados.map((p) => (
                   <tr
                     key={p.id}
-                    onClick={() => !p.anulado && puedeGestionar && abrirModal(p.id)}
-                    className={`border-b hover:bg-gray-50 ${!p.anulado && puedeGestionar ? "cursor-pointer" : ""} ${p.anulado ? "opacity-50" : ""}`}
+                    onClick={() => {
+                      if (p.anulado) return;
+                      if (p.es_anticipo) navigate("/financiero/cartera/anticipos");
+                      else if (puedeGestionar) abrirModal(p.id);
+                    }}
+                    className={`border-b hover:bg-gray-50 ${!p.anulado && (p.es_anticipo || puedeGestionar) ? "cursor-pointer" : ""} ${p.anulado ? "opacity-50" : ""}`}
                   >
                     <td className="p-3">{formatDate(p.fecha_pago)}</td>
                     <td className="p-3">
@@ -239,9 +249,14 @@ export default function Pagos() {
                     <td className="p-3 text-gray-500 text-xs">{p.referencia || "-"}</td>
                     <td className="p-3 text-right font-medium">{formatCurrency(Number(p.valor_total))}</td>
                     <td className="p-3 text-right text-gray-600">{p.facturas_aplicadas}</td>
+                    <td className="p-3 text-right text-gray-600">
+                      {Number(p.sin_aplicar ?? 0) > 0 ? formatCurrency(Number(p.sin_aplicar)) : "-"}
+                    </td>
                     <td className="p-3">
                       {p.anulado ? (
                         <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800">Anulado</span>
+                      ) : p.es_anticipo ? (
+                        <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800">Anticipo</span>
                       ) : (
                         <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">Activo</span>
                       )}

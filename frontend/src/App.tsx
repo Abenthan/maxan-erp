@@ -34,6 +34,8 @@ import Utilidad from "./pages/Utilidad";
 import Cartera from "./pages/Cartera";
 import Pagos from "./pages/Pagos";
 import NuevoPago from "./pages/NuevoPago";
+import Anticipos from "./pages/Anticipos";
+import NuevoAnticipo from "./pages/NuevoAnticipo";
 import Retenciones from "./pages/Retenciones";
 import Terceros from "./pages/Terceros";
 import Contactos from "./pages/Contactos";
@@ -91,6 +93,8 @@ function FinancieroRoutes() {
         <Route path="cartera" element={<ProtectedRoute permiso="cartera.ver"><Cartera /></ProtectedRoute>} />
         <Route path="cartera/pagos" element={<ProtectedRoute permiso="cartera.ver"><Pagos /></ProtectedRoute>} />
         <Route path="cartera/nuevo-pago" element={<ProtectedRoute permiso="cartera.gestionar"><NuevoPago /></ProtectedRoute>} />
+        <Route path="cartera/anticipos" element={<ProtectedRoute permiso="cartera.ver"><Anticipos /></ProtectedRoute>} />
+        <Route path="cartera/anticipos/nuevo" element={<ProtectedRoute permiso="cartera.gestionar"><NuevoAnticipo /></ProtectedRoute>} />
         <Route path="cartera/retenciones" element={<ProtectedRoute permiso="cartera.ver"><Retenciones /></ProtectedRoute>} />
         <Route path="terceros" element={<ProtectedRoute permiso="terceros.ver"><Terceros /></ProtectedRoute>} />
       </Routes>
