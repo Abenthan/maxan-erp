@@ -256,8 +256,37 @@ async function vincular(req, res) {
   const { venta_item_id } = req.body;
 
   try {
+    if (venta_item_id) {
+      const gastoRes = await pool.query(
+        `SELECT g.id, g.producto_id, p.inventariable
+           FROM gastos.gastos g
+           LEFT JOIN inventario.productos p ON p.id = g.producto_id
+          WHERE g.id = $1`,
+        [id]
+      );
+      if (gastoRes.rows.length === 0) {
+        return res.status(404).json({ error: "Gasto no encontrado" });
+      }
+      const gasto = gastoRes.rows[0];
+      if (gasto.producto_id && gasto.inventariable) {
+        return res.status(400).json({
+          error:
+            "Este gasto alimenta inventario. El costo debe pasar por FIFO: asigna el producto al ítem de venta y consume el inventario, en lugar de vincular el gasto directo.",
+        });
+      }
+    }
+
+    // Al vincular a una línea de venta se libera el producto: el CHECK
+    // gastos_check impide tener producto_id y venta_item_id a la vez.
+    // Los gastos de productos no inventariables no generan entrada de
+    // inventario, así que vincularlos directo es la vía correcta.
     const result = await pool.query(
-      `UPDATE gastos.gastos SET venta_item_id = $1, updated_at = now() WHERE id = $2 RETURNING *`,
+      `UPDATE gastos.gastos
+          SET venta_item_id = $1,
+              producto_id = CASE WHEN $1::int IS NULL THEN producto_id ELSE NULL END,
+              updated_at = now()
+        WHERE id = $2
+        RETURNING *`,
       [venta_item_id || null, id]
     );
     if (result.rows.length === 0) {
