@@ -91,7 +91,7 @@
 - `pages/NuevoPago.tsx` — `/cartera/nuevo-pago` Página dedicada paso a paso (cliente → facturas → confirmar)
 - `pages/Retenciones.tsx` — `/cartera/retenciones` Listado de retenciones realizadas con total acumulado
 - `pages/NuevaVenta.tsx` — `/nueva-venta` y `/nueva-venta/:id` (edición). Cliente default "Ventas sin factura" con CC 123456789. Campo Observaciones con auto-focus. Items con dos columnas: Código (input, al perder foco busca producto por código exacto) y Producto (autocomplete por código/nombre, dropdown via `createPortal` para evitar clipping por overflow). Si el producto es inventariable, al crear consume inventario. En modo edición carga datos vía GET y guarda con PUT.
-- `pages/NuevoGasto.tsx` — `/financiero/nuevo-gasto` Formulario para crear gastos, organizado en 4 secciones: Descripción del gasto, Clasificación, Producto (input búsqueda + lista filtrada con selección que se repliega a badge), Factura de Venta (opcional). Ruta bajo Layout financiero.
+- `pages/NuevoGasto.tsx` — `/financiero/nuevo-gasto` Formulario para crear gastos, organizado en 4 secciones: Descripción del gasto, Clasificación, Producto (input búsqueda + lista filtrada con selección que se repliega a badge), Factura de Venta (opcional). Ruta bajo Layout financiero. Al abrir, el foco va al campo **Fecha** (`autoFocus`); el buscador de producto no lleva `autoFocus` (solo recibe foco al limpiar el producto seleccionado).
 - `context/ApiContext.tsx` — Métodos: `get`, `post`, `put`, `patch`, `del`, `postXml`, `upload`
 - `context/AuthContext.tsx` — Provider con `user`, `token`, `login()`, `logout()`, `hasPermiso()`. Hook `usePermiso(codigo)` y `useAuth()`. Detecta `isFirstRun` automáticamente.
 

@@ -241,6 +241,7 @@ export default function NuevoGasto() {
                   type="date"
                   value={fecha}
                   onChange={(e) => setFecha(e.target.value)}
+                  autoFocus
                   className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -359,7 +360,6 @@ export default function NuevoGasto() {
                     value={busquedaProducto}
                     onChange={(e) => setBusquedaProducto(e.target.value)}
                     placeholder="Buscar producto por nombre o código..."
-                    autoFocus
                     className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
