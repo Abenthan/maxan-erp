@@ -749,7 +749,85 @@ async function anularAnticipo(req, res) {
   }
 }
 
+// Ingresos = dinero recibido de clientes (pagos y anticipos no anulados), por fecha de pago.
+// El resumen cubre todo el periodo; la búsqueda (q) solo filtra la lista.
+async function listIngresos(req, res) {
+  const pool = getPool(req);
+  const { desde, hasta, q } = req.query;
+  try {
+    const params = [];
+    let where = "WHERE NOT p.anulado";
+    if (desde) { params.push(desde); where += ` AND p.fecha_pago >= $${params.length}::date`; }
+    if (hasta) { params.push(hasta); where += ` AND p.fecha_pago <= $${params.length}::date`; }
+
+    const listaParams = [...params];
+    let listaWhere = where;
+    if (q) {
+      listaParams.push(q);
+      const n = listaParams.length;
+      listaWhere += ` AND (t.razon_social ILIKE '%' || $${n} || '%' OR t.numero_documento ILIKE '%' || $${n} || '%' OR p.referencia ILIKE '%' || $${n} || '%')`;
+    }
+
+    // Se lee cartera.pagos directamente con LEFT JOIN: un pago cuenta como ingreso
+    // aunque su tercero no exista (vw_pagos_resumen usa JOIN y lo descartaría).
+    const FROM = `FROM cartera.pagos p
+         LEFT JOIN generales.terceros t ON t.id = p.cliente_id
+         LEFT JOIN cartera.medios_pago mp ON mp.id = p.medio_pago_id
+         LEFT JOIN (SELECT pago_id, COUNT(*) AS facturas_aplicadas, SUM(valor_aplicado) AS total_aplicado
+                    FROM cartera.pago_aplicaciones GROUP BY pago_id) pa ON pa.pago_id = p.id`;
+
+    const [resumenRes, medioRes, listaRes] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*)::int AS cantidad,
+                COUNT(DISTINCT p.cliente_id)::int AS clientes,
+                COALESCE(SUM(p.valor_total), 0)::numeric AS total,
+                COALESCE(SUM(p.valor_total) FILTER (WHERE NOT p.es_anticipo), 0)::numeric AS total_pagos,
+                COALESCE(SUM(p.valor_total) FILTER (WHERE p.es_anticipo), 0)::numeric AS total_anticipos
+         ${FROM} ${where}`,
+        params
+      ),
+      pool.query(
+        `SELECT COALESCE(mp.nombre, 'Sin medio') AS medio_pago, COUNT(*)::int AS cantidad,
+                COALESCE(SUM(p.valor_total), 0)::numeric AS total
+         ${FROM} ${where}
+         GROUP BY 1 ORDER BY total DESC`,
+        params
+      ),
+      pool.query(
+        `SELECT p.id, p.fecha_pago::text, p.cliente_id,
+                COALESCE(t.razon_social, 'Tercero #' || p.cliente_id) AS cliente,
+                t.numero_documento AS nit_cliente, mp.nombre AS medio_pago, p.referencia,
+                p.valor_total,
+                COALESCE(pa.total_aplicado, 0) AS total_aplicado,
+                GREATEST(p.valor_total - COALESCE(pa.total_aplicado, 0), 0) AS sin_aplicar,
+                COALESCE(pa.facturas_aplicadas, 0)::int AS facturas_aplicadas,
+                p.es_anticipo
+         ${FROM} ${listaWhere}
+         ORDER BY p.fecha_pago DESC, p.id DESC
+         LIMIT 1000`,
+        listaParams
+      ),
+    ]);
+    const r = resumenRes.rows[0];
+    res.json({
+      resumen: {
+        cantidad: r.cantidad,
+        clientes: r.clientes,
+        total: parseFloat(r.total),
+        total_pagos: parseFloat(r.total_pagos),
+        total_anticipos: parseFloat(r.total_anticipos),
+        por_medio: medioRes.rows.map((m) => ({ ...m, total: parseFloat(m.total) })),
+      },
+      ingresos: listaRes.rows,
+    });
+  } catch (error) {
+    console.error("Error al listar ingresos:", error.message);
+    res.status(500).json({ error: error.message });
+  }
+}
+
 module.exports = {
+  listIngresos,
   listPagos,
   getPago,
   createPago,

@@ -65,10 +65,20 @@ async function utilidadProductos(req, res) {
   }
 }
 
+// Filtro de periodo por fecha de emisión (ambos extremos inclusivos, formato YYYY-MM-DD).
+function filtroPeriodo(desde, hasta, params) {
+  const conds = [];
+  if (desde) { params.push(desde); conds.push(`v.fecha_emision >= $${params.length}::date`); }
+  if (hasta) { params.push(hasta); conds.push(`v.fecha_emision <= $${params.length}::date`); }
+  return conds.length ? " AND " + conds.join(" AND ") : "";
+}
+
 async function utilidadFacturas(req, res) {
   const pool = getPool(req);
-  const { q } = req.query;
+  const { q, desde, hasta } = req.query;
   try {
+    const params = [q || ""];
+    const periodo = filtroPeriodo(desde, hasta, params);
     const result = await pool.query(
       `SELECT
         v.id,
@@ -86,10 +96,11 @@ async function utilidadFacturas(req, res) {
       LEFT JOIN facturacion.vw_utilidad_items ui ON ui.venta_item_id = fi.id
       WHERE v.estado NOT IN ('anulada', 'rechazada')
         AND ($1 = '' OR v.numero_completo ILIKE '%' || $1 || '%' OR t.razon_social ILIKE '%' || $1 || '%')
+        ${periodo}
       GROUP BY v.id, v.numero_completo, v.fecha_emision, t.razon_social, v.valor_a_pagar, v.valor_notas_credito
       ORDER BY v.fecha_emision DESC
-      LIMIT 200`,
-      [q || '']
+      LIMIT 1000`,
+      params
     );
     res.json(result.rows);
   } catch (error) {
@@ -98,4 +109,50 @@ async function utilidadFacturas(req, res) {
   }
 }
 
-module.exports = { utilidad, utilidadProductos, utilidadFacturas };
+// Totalizador de utilidad de un periodo: todas las facturas válidas, sin búsqueda ni límite.
+async function utilidadResumen(req, res) {
+  const pool = getPool(req);
+  const { desde, hasta } = req.query;
+  try {
+    const params = [];
+    const periodo = filtroPeriodo(desde, hasta, params);
+    const result = await pool.query(
+      `WITH lineas AS (
+        SELECT fi.venta_id,
+               SUM(ui.costo_inventario) AS costo_inventario,
+               SUM(ui.costo_directo) AS costo_directo,
+               SUM(ui.utilidad) AS utilidad
+        FROM facturacion.ventas_items fi
+        JOIN facturacion.vw_utilidad_items ui ON ui.venta_item_id = fi.id
+        GROUP BY fi.venta_id
+      )
+      SELECT COUNT(*)::int AS cantidad_facturas,
+             COALESCE(SUM(v.valor_a_pagar - COALESCE(v.valor_notas_credito, 0)), 0)::numeric AS total_ventas,
+             COALESCE(SUM(COALESCE(v.valor_notas_credito, 0)), 0)::numeric AS total_notas_credito,
+             COALESCE(SUM(l.costo_inventario), 0)::numeric AS total_costo_inventario,
+             COALESCE(SUM(l.costo_directo), 0)::numeric AS total_costo_directo,
+             COALESCE(SUM(l.utilidad), 0)::numeric AS total_utilidad
+      FROM facturacion.ventas v
+      LEFT JOIN lineas l ON l.venta_id = v.id
+      WHERE v.estado NOT IN ('anulada', 'rechazada') ${periodo}`,
+      params
+    );
+    const r = result.rows[0];
+    const ventas = parseFloat(r.total_ventas);
+    const utilidad = parseFloat(r.total_utilidad);
+    res.json({
+      cantidad_facturas: r.cantidad_facturas,
+      total_ventas: ventas,
+      total_notas_credito: parseFloat(r.total_notas_credito),
+      total_costo_inventario: parseFloat(r.total_costo_inventario),
+      total_costo_directo: parseFloat(r.total_costo_directo),
+      total_utilidad: utilidad,
+      margen_porcentaje: ventas > 0 ? Math.round((utilidad / ventas) * 10000) / 100 : 0,
+    });
+  } catch (error) {
+    console.error("Error al calcular resumen de utilidad:", error.message);
+    res.status(500).json({ error: error.message });
+  }
+}
+
+module.exports = { utilidad, utilidadProductos, utilidadFacturas, utilidadResumen };

@@ -32,6 +32,8 @@ async function dashboard(req, res) {
       idx++;
     }
 
+    // Los gastos solo se filtran por mes (los primeros 2 parámetros); cliente/factura no aplican.
+    const gastosParams = params.slice(0, mes ? 2 : 0);
     const ventasWhere = ventasFilter.length > 0 ? "WHERE " + ventasFilter.join(" AND ") : "";
     const gastosWhere = gastosFilter.length > 0 ? "WHERE " + gastosFilter.join(" AND ") : "";
 
@@ -40,7 +42,7 @@ async function dashboard(req, res) {
                          COALESCE(SUM(valor_a_pagar - COALESCE(valor_notas_credito,0)),0) AS total,
                          COALESCE(SUM(valor_notas_credito),0) AS total_notas_credito
                   FROM facturacion.ventas v ${ventasWhere}`, params),
-      pool.query(`SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(valor_total),0) AS total FROM gastos.gastos g ${gastosWhere}`, params),
+      pool.query(`SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(valor_total),0) AS total FROM gastos.gastos g ${gastosWhere}`, gastosParams),
       pool.query(`
         SELECT to_char(v.fecha_emision, 'YYYY-MM') AS mes,
                COUNT(*)::int AS cantidad,
@@ -55,12 +57,12 @@ async function dashboard(req, res) {
                COALESCE(SUM(valor_total),0) AS total
         FROM gastos.gastos g ${gastosWhere}
         GROUP BY mes ORDER BY mes
-      `, params),
+      `, gastosParams),
       pool.query(`
         SELECT clasificacion, COUNT(*)::int AS cantidad, COALESCE(SUM(valor_total),0) AS total
         FROM gastos.gastos g ${gastosWhere}
         GROUP BY clasificacion ORDER BY total DESC
-      `, params),
+      `, gastosParams),
       pool.query(`
         SELECT v.receptor_id AS cliente_id, t.razon_social,
                COUNT(*)::int AS cantidad_facturas,
@@ -114,6 +116,66 @@ async function dashboard(req, res) {
       `),
     ]);
 
+    // Ventas, ingresos (dinero recibido), utilidad y gastos por mes, últimos 12 meses.
+    // Respeta el filtro de cliente; ignora el de mes/factura (una serie de un solo mes no tiene sentido).
+    const mParams = [];
+    let mCliVentas = "";
+    let mCliPagos = "";
+    if (cliente_id) {
+      mParams.push(cliente_id);
+      mCliVentas = " AND v.receptor_id = $1";
+      mCliPagos = " AND p.cliente_id = $1";
+    }
+    const mensualRes = await pool.query(`
+      WITH meses AS (
+        SELECT to_char(m, 'YYYY-MM') AS mes
+        FROM generate_series(date_trunc('month', CURRENT_DATE) - INTERVAL '11 months',
+                             date_trunc('month', CURRENT_DATE), INTERVAL '1 month') AS m
+      ),
+      ventas AS (
+        SELECT to_char(v.fecha_emision, 'YYYY-MM') AS mes,
+               SUM(v.valor_a_pagar - COALESCE(v.valor_notas_credito, 0)) AS total
+        FROM facturacion.ventas v
+        WHERE v.estado NOT IN ('anulada', 'rechazada')
+          AND v.fecha_emision >= date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'${mCliVentas}
+        GROUP BY 1
+      ),
+      utilidad AS (
+        SELECT to_char(v.fecha_emision, 'YYYY-MM') AS mes, SUM(ui.utilidad) AS total
+        FROM facturacion.ventas v
+        JOIN facturacion.ventas_items fi ON fi.venta_id = v.id
+        JOIN facturacion.vw_utilidad_items ui ON ui.venta_item_id = fi.id
+        WHERE v.estado NOT IN ('anulada', 'rechazada')
+          AND v.fecha_emision >= date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'${mCliVentas}
+        GROUP BY 1
+      ),
+      ingresos AS (
+        SELECT to_char(p.fecha_pago, 'YYYY-MM') AS mes, SUM(p.valor_total) AS total
+        FROM cartera.pagos p
+        WHERE NOT p.anulado
+          AND p.fecha_pago >= date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'${mCliPagos}
+        GROUP BY 1
+      ),
+      gastos AS (
+        -- Los gastos no pertenecen a un cliente: esta serie no aplica el filtro de cliente.
+        SELECT to_char(g.fecha, 'YYYY-MM') AS mes, SUM(g.valor_total) AS total
+        FROM gastos.gastos g
+        WHERE g.fecha >= date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'
+        GROUP BY 1
+      )
+      SELECT meses.mes,
+             COALESCE(ventas.total, 0)::float AS ventas,
+             COALESCE(ingresos.total, 0)::float AS ingresos,
+             COALESCE(utilidad.total, 0)::float AS utilidad,
+             COALESCE(gastos.total, 0)::float AS gastos
+      FROM meses
+      LEFT JOIN ventas ON ventas.mes = meses.mes
+      LEFT JOIN ingresos ON ingresos.mes = meses.mes
+      LEFT JOIN utilidad ON utilidad.mes = meses.mes
+      LEFT JOIN gastos ON gastos.mes = meses.mes
+      ORDER BY meses.mes
+    `, mParams);
+
     const totalVentas = parseFloat(ventasRes.rows[0].total);
     const totalGastos = parseFloat(gastosRes.rows[0].total);
     const utilidad = totalVentas - totalGastos;
@@ -128,6 +190,7 @@ async function dashboard(req, res) {
         utilidad,
         margen_porcentaje: totalVentas > 0 ? Math.round((utilidad / totalVentas) * 10000) / 100 : 0,
       },
+      mensual: mensualRes.rows,
       ventas_por_mes: ventasMesRes.rows,
       gastos_por_mes: gastosMesRes.rows,
       gastos_por_clasificacion: clasifRes.rows,

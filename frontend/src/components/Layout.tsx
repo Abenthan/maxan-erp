@@ -63,6 +63,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   }
 
   const puedeUtilidad = hasPermiso("utilidad.ver");
+  const puedeIngresos = hasPermiso("cartera.ver");
 
   return (
     <div className="min-h-screen bg-gray-50 flex">
@@ -112,6 +113,20 @@ export default function Layout({ children }: { children: ReactNode }) {
               </div>
             );
           })}
+
+          {puedeIngresos && (
+            <NavLink
+              to="/financiero/ingresos"
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  isActive ? "bg-blue-50 text-blue-700" : "text-gray-600 hover:bg-gray-100"
+                }`
+              }
+            >
+              <span className="text-lg">💵</span>
+              Ingresos
+            </NavLink>
+          )}
 
           {puedeUtilidad && (
             <NavLink

@@ -6,6 +6,7 @@ const ctrl = require("../controllers/carteraController");
 const ver = authorize("cartera.ver");
 const gestionar = authorize("cartera.gestionar");
 
+router.get("/ingresos", ver, ctrl.listIngresos);
 router.get("/pagos", ctrl.listPagos);
 router.get("/pagos/:id", ctrl.getPago);
 router.post("/pagos", ctrl.createPago);

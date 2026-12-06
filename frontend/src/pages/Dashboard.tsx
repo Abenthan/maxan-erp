@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
+import GraficoMensual, { type PuntoMensual } from "../components/GraficoMensual";
 
 interface DashboardData {
   resumen: {
@@ -12,6 +13,7 @@ interface DashboardData {
     utilidad: number;
     margen_porcentaje: number;
   };
+  mensual: PuntoMensual[];
   ventas_por_mes: { mes: string; cantidad: number; total: number }[];
   gastos_por_mes: { mes: string; cantidad: number; total: number }[];
   gastos_por_clasificacion: { clasificacion: string; cantidad: number; total: number }[];
@@ -183,6 +185,17 @@ export default function Dashboard() {
                 {data.resumen.margen_porcentaje}%
               </div>
             </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-gray-200 p-5 mb-8">
+            <div className="mb-3">
+              <h2 className="text-sm font-semibold text-gray-800">Ventas, ingresos, utilidad y gastos por mes</h2>
+              <p className="text-xs text-gray-500">
+                Últimos 12 meses{filtroCliente ? " · cliente seleccionado (gastos sin filtro de cliente)" : ""} (no aplica el filtro de mes ni de factura).
+                Ingresos = dinero recibido; utilidad = utilidad de las facturas emitidas en el mes. Escoge las líneas a mostrar.
+              </p>
+            </div>
+            <GraficoMensual datos={data.mensual ?? []} />
           </div>
 
           <h2 className="text-lg font-semibold text-gray-800 mb-3">Cartera</h2>

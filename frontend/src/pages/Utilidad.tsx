@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
+import SelectorPeriodo, { periodoInicial, rangoDePeriodo, etiquetaPeriodo, type Periodo } from "../components/SelectorPeriodo";
 
 interface FacturaUtilidad {
   id: number;
@@ -12,6 +13,16 @@ interface FacturaUtilidad {
   total_costo_inventario: number;
   total_costo_directo: number;
   total_utilidad: number;
+}
+
+interface ResumenUtilidad {
+  cantidad_facturas: number;
+  total_ventas: number;
+  total_notas_credito: number;
+  total_costo_inventario: number;
+  total_costo_directo: number;
+  total_utilidad: number;
+  margen_porcentaje: number;
 }
 
 interface LineaUtilidad {
@@ -95,19 +106,28 @@ export default function Utilidad() {
   }
 
   const [busquedaAplicada, setBusquedaAplicada] = useState("");
+  const [periodo, setPeriodo] = useState<Periodo>(periodoInicial);
+  const [resumen, setResumen] = useState<ResumenUtilidad | null>(null);
 
+  // Carga el totalizador del periodo y la lista de facturas (periodo + búsqueda).
   const cargarFacturas = useCallback((q: string) => {
     setBusquedaAplicada(q);
     setLoading(true);
     setError("");
-    api.get<FacturaUtilidad[]>(`/facturacion/utilidad/facturas?q=${encodeURIComponent(q)}`)
-      .then(setFacturas)
+    const rango = rangoDePeriodo(periodo);
+    Promise.all([
+      api.get<ResumenUtilidad>("/facturacion/utilidad/resumen", rango),
+      api.get<FacturaUtilidad[]>("/facturacion/utilidad/facturas", { ...rango, q }),
+    ])
+      .then(([r, f]) => { setResumen(r); setFacturas(f); })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [api]);
+  }, [api, periodo]);
 
+  // Al cambiar el periodo se recarga conservando la búsqueda aplicada.
   useEffect(() => {
-    cargarFacturas("");
+    cargarFacturas(busquedaAplicada);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cargarFacturas]);
 
   const seleccionarFactura = (id: number) => {
@@ -241,10 +261,54 @@ export default function Utilidad() {
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Utilidad por Factura</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Utilidad</h1>
         <BotonActualizar onClick={() => cargarFacturas(busquedaAplicada)} loading={loading} />
       </div>
 
+      <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4">
+        <SelectorPeriodo value={periodo} onChange={setPeriodo} />
+      </div>
+
+      {resumen && (
+        <div className="mb-6">
+          <p className="text-sm text-gray-500 mb-2">
+            Totales de <span className="font-medium text-gray-700">{etiquetaPeriodo(periodo)}</span>
+            {" · "}{resumen.cantidad_facturas} {resumen.cantidad_facturas === 1 ? "factura" : "facturas"}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white rounded-xl border border-gray-200 p-5">
+              <div className="text-xs text-gray-500 mb-1">Ventas</div>
+              <div className="text-2xl font-bold text-gray-900">{formatCurrency(resumen.total_ventas)}</div>
+              {resumen.total_notas_credito > 0 && (
+                <div className="text-xs text-red-500 mt-1">NC: -{formatCurrency(resumen.total_notas_credito)}</div>
+              )}
+            </div>
+            <div className="bg-white rounded-xl border border-gray-200 p-5">
+              <div className="text-xs text-gray-500 mb-1">Costos</div>
+              <div className="text-2xl font-bold text-orange-600">
+                {formatCurrency(resumen.total_costo_inventario + resumen.total_costo_directo)}
+              </div>
+              <div className="text-xs text-gray-400 mt-1">
+                Inv. {formatCurrency(resumen.total_costo_inventario)} · Directo {formatCurrency(resumen.total_costo_directo)}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-gray-200 p-5">
+              <div className="text-xs text-gray-500 mb-1">Utilidad</div>
+              <div className={`text-2xl font-bold ${resumen.total_utilidad >= 0 ? "text-green-600" : "text-red-600"}`}>
+                {formatCurrency(resumen.total_utilidad)}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-gray-200 p-5">
+              <div className="text-xs text-gray-500 mb-1">Margen</div>
+              <div className={`text-2xl font-bold ${resumen.margen_porcentaje >= 0 ? "text-green-600" : "text-red-600"}`}>
+                {resumen.margen_porcentaje}%
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <h2 className="text-lg font-semibold text-gray-800 mb-3">Utilidad por factura</h2>
       <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4">
         <div className="flex items-end gap-3">
           <div className="flex-1 max-w-sm">
@@ -289,7 +353,7 @@ export default function Utilidad() {
               </thead>
               <tbody>
                 {sortedFacturas.length === 0 ? (
-                  <tr><td colSpan={8} className="p-8 text-center text-gray-400">Sin datos</td></tr>
+                  <tr><td colSpan={8} className="p-8 text-center text-gray-400">No hay facturas en este periodo{busquedaAplicada ? " con esa búsqueda" : ""}</td></tr>
                 ) : (
                   sortedFacturas.map((f) => {
                     const util = Number(f.total_utilidad);
