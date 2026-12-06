@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 import * as XLSX from "xlsx";
 
@@ -44,12 +45,16 @@ export default function IngresosInventario() {
   const [busqueda, setBusqueda] = useState("");
   const [origenFiltro, setOrigenFiltro] = useState("");
 
-  useEffect(() => {
+  const cargar = useCallback(() => {
+    setLoading(true);
+    setError("");
     api.get<IngresoInventario[]>("/inventario/ingresos")
       .then(setIngresos)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [api]);
+
+  useEffect(() => { cargar(); }, [cargar]);
 
   const filtrados = useMemo(() => {
     let items = [...ingresos];
@@ -92,14 +97,15 @@ export default function IngresosInventario() {
     XLSX.writeFile(wb, "ingresos-inventario.xlsx");
   }
 
-  if (loading) return <p className="text-gray-500">Cargando ingresos de inventario...</p>;
-  if (error) return <p className="text-red-600">{error}</p>;
+  if (loading && ingresos.length === 0) return <p className="text-gray-500">Cargando ingresos de inventario...</p>;
+  if (error && ingresos.length === 0) return <p className="text-red-600">{error}</p>;
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Ingresos de Inventario</h1>
         <div className="flex gap-2">
+          <BotonActualizar onClick={cargar} loading={loading} />
           <button
             onClick={exportarExcel}
             disabled={filtrados.length === 0}

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 import * as XLSX from "xlsx";
 
@@ -27,12 +28,16 @@ export default function Inventario() {
   const [sortKey, setSortKey] = useState<SortKey>("nombre");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
 
-  useEffect(() => {
+  const cargar = useCallback(() => {
+    setLoading(true);
+    setError("");
     api.get<StockItem[]>("/inventario/stock")
       .then(setStock)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [api]);
+
+  useEffect(() => { cargar(); }, [cargar]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -91,13 +96,15 @@ export default function Inventario() {
     return <span className="ml-1 text-blue-600">{sortDir === "asc" ? "↑" : "↓"}</span>;
   }
 
-  if (loading) return <p className="text-gray-500">Cargando inventario...</p>;
-  if (error) return <p className="text-red-600">{error}</p>;
+  if (loading && stock.length === 0) return <p className="text-gray-500">Cargando inventario...</p>;
+  if (error && stock.length === 0) return <p className="text-red-600">{error}</p>;
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Inventario</h1>
+        <div className="flex items-center gap-2">
+        <BotonActualizar onClick={cargar} loading={loading} />
         <button
           onClick={exportarExcel}
           disabled={filtrados.length === 0}
@@ -113,6 +120,7 @@ export default function Inventario() {
             + Ingreso de Inventario
           </button>
         )}
+        </div>
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4">

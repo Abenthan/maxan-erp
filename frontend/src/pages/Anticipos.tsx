@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 import {
   clasesEstado,
@@ -210,6 +211,8 @@ export default function Anticipos() {
           <h1 className="text-2xl font-bold text-gray-900">Anticipos</h1>
           <p className="text-sm text-gray-500">Cobros recibidos pendientes de aplicar a facturas</p>
         </div>
+        <div className="flex items-center gap-2">
+        <BotonActualizar onClick={cargar} loading={loading} />
         {puedeGestionar && (
           <button
             onClick={() => navigate("/financiero/cartera/anticipos/nuevo")}
@@ -218,6 +221,7 @@ export default function Anticipos() {
             + Nuevo anticipo
           </button>
         )}
+        </div>
       </div>
 
       {error && (

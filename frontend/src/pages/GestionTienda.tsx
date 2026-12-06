@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 
 interface ProductoVenta {
@@ -125,6 +126,8 @@ export default function GestionTienda() {
           <h1 className="text-2xl font-bold text-gray-900">Tienda</h1>
           <p className="text-sm text-gray-500 mt-1">Productos publicados en tienda.maxansistemas.com</p>
         </div>
+        <div className="flex items-center gap-2">
+        <BotonActualizar onClick={cargar} loading={loading} />
         {puedeGestionar && (
           <button
             onClick={abrirModal}
@@ -133,6 +136,7 @@ export default function GestionTienda() {
             + Nuevo registro
           </button>
         )}
+        </div>
       </div>
 
       {error && (

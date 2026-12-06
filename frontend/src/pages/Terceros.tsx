@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 
 interface Tercero {
@@ -158,6 +159,7 @@ export default function Terceros() {
               Limpiar
             </button>
           )}
+          <BotonActualizar onClick={cargar} loading={loading} />
         </div>
       </div>
 

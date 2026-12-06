@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 import ImagenesProducto from "../components/ImagenesProducto";
 
@@ -160,6 +161,8 @@ export default function Productos() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Productos</h1>
+        <div className="flex items-center gap-2">
+        <BotonActualizar onClick={cargar} loading={loading} />
         {puedeGestionar && (
           <Link
             to="/inventario/nuevo-producto"
@@ -168,6 +171,7 @@ export default function Productos() {
             + Nuevo Producto
           </Link>
         )}
+        </div>
       </div>
 
       {error && (

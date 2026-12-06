@@ -1,6 +1,7 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 
 interface FacturaCompra {
@@ -41,12 +42,16 @@ export default function Compras() {
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
 
-  useEffect(() => {
+  const cargar = useCallback(() => {
+    setLoading(true);
+    setError("");
     api.get<FacturaCompra[]>("/compras")
       .then(setCompras)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [api]);
+
+  useEffect(() => { cargar(); }, [cargar]);
 
   function toggleSort(key: keyof FacturaCompra) {
     if (sortKey === key) {
@@ -98,13 +103,15 @@ export default function Compras() {
     return <span className="text-blue-600 ml-1">{sortDir === "asc" ? "↑" : "↓"}</span>;
   }
 
-  if (loading) return <p className="text-gray-500">Cargando compras...</p>;
-  if (error) return <p className="text-red-600">{error}</p>;
+  if (loading && compras.length === 0) return <p className="text-gray-500">Cargando compras...</p>;
+  if (error && compras.length === 0) return <p className="text-red-600">{error}</p>;
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Compras</h1>
+        <div className="flex items-center gap-2">
+        <BotonActualizar onClick={cargar} loading={loading} />
         {puedeCrear && (
           <Link
             to="/financiero/nueva-compra"
@@ -113,7 +120,11 @@ export default function Compras() {
             + Subir XML
           </Link>
         )}
+        </div>
       </div>
+      {error && (
+        <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">{error}</div>
+      )}
       <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-[200px]">

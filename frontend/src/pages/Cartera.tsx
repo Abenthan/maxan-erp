@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 
@@ -220,6 +221,8 @@ export default function Cartera() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Cartera</h1>
+        <div className="flex items-center gap-2">
+        <BotonActualizar onClick={cargar} loading={loading} />
         {puedeGestionar && (
           <button
             onClick={() => navigate("/financiero/cartera/nuevo-pago")}
@@ -228,6 +231,7 @@ export default function Cartera() {
             + Nuevo Pago
           </button>
         )}
+        </div>
       </div>
 
       {error && (

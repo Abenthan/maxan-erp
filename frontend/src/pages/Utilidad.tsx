@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 
 interface FacturaUtilidad {
   id: number;
@@ -93,7 +94,10 @@ export default function Utilidad() {
     return <span className="text-blue-600 ml-1">{sortDir === "asc" ? "↑" : "↓"}</span>;
   }
 
+  const [busquedaAplicada, setBusquedaAplicada] = useState("");
+
   const cargarFacturas = useCallback((q: string) => {
+    setBusquedaAplicada(q);
     setLoading(true);
     setError("");
     api.get<FacturaUtilidad[]>(`/facturacion/utilidad/facturas?q=${encodeURIComponent(q)}`)
@@ -236,7 +240,10 @@ export default function Utilidad() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Utilidad por Factura</h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">Utilidad por Factura</h1>
+        <BotonActualizar onClick={() => cargarFacturas(busquedaAplicada)} loading={loading} />
+      </div>
 
       <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4">
         <div className="flex items-end gap-3">
@@ -260,7 +267,7 @@ export default function Utilidad() {
         </div>
       </div>
 
-      {loading ? (
+      {loading && facturas.length === 0 ? (
         <p className="text-gray-500">Cargando...</p>
       ) : error ? (
         <p className="text-red-600">{error}</p>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 import {
   clasesEstado,
@@ -175,6 +176,8 @@ export default function NotasCredito() {
             Registra, concilia y anula notas crédito de facturas de compra y venta.
           </p>
         </div>
+        <div className="flex items-center gap-2">
+        <BotonActualizar onClick={cargar} loading={loading} />
         {puedeGestionar && (
           <Link
             to={`/financiero/notas-credito/nueva?tipo=${tipo}`}
@@ -183,6 +186,7 @@ export default function NotasCredito() {
             + Registrar NC
           </Link>
         )}
+        </div>
       </div>
 
       <div className="flex gap-1 mb-5 border-b border-gray-200" role="tablist" aria-label="Tipo de nota crédito">
@@ -283,7 +287,7 @@ export default function NotasCredito() {
         </div>
       )}
 
-      {loading ? (
+      {loading && notas.length === 0 ? (
         <p className="text-gray-500 py-8 text-center">Cargando notas crédito...</p>
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">

@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 
 interface Producto {
   id: number;
@@ -36,13 +37,15 @@ export default function MovimientosInventario() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  const cargarProductos = useCallback(() => {
     api.get<Producto[]>("/productos")
       .then(setProductos)
       .catch(() => {});
   }, [api]);
 
-  useEffect(() => {
+  useEffect(() => { cargarProductos(); }, [cargarProductos]);
+
+  const cargarMovimientos = useCallback(() => {
     if (!productoId) { setData(null); return; }
     setLoading(true);
     setError("");
@@ -52,17 +55,27 @@ export default function MovimientosInventario() {
       .finally(() => setLoading(false));
   }, [api, productoId]);
 
+  useEffect(() => { cargarMovimientos(); }, [cargarMovimientos]);
+
+  function actualizar() {
+    cargarProductos();
+    cargarMovimientos();
+  }
+
   const prodName = productos.find((p) => String(p.id) === productoId)?.nombre || "";
 
   return (
     <div className="max-w-5xl">
-      <h1 className="text-2xl font-bold text-gray-800 mb-4">Movimientos de Inventario</h1>
+      <div className="flex items-center justify-between mb-4">
+        <h1 className="text-2xl font-bold text-gray-800">Movimientos de Inventario</h1>
+        <BotonActualizar onClick={actualizar} loading={loading} />
+      </div>
 
       <div className="mb-6">
         <label className="block text-xs font-medium text-gray-500 mb-1">Producto</label>
         <select
           value={productoId}
-          onChange={(e) => setProductoId(e.target.value)}
+          onChange={(e) => { setData(null); setProductoId(e.target.value); }}
           className="w-full max-w-md px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white"
         >
           <option value="">Seleccione un producto...</option>
@@ -73,9 +86,9 @@ export default function MovimientosInventario() {
       </div>
 
       {error && <p className="text-red-600 mb-4">{error}</p>}
-      {loading && <p className="text-gray-500">Cargando movimientos...</p>}
+      {loading && !data && <p className="text-gray-500">Cargando movimientos...</p>}
 
-      {data && !loading && (
+      {data && (
         <div className="space-y-6">
           <div className="bg-white rounded-xl border border-gray-200">
             <div className="p-4 border-b bg-gray-50">

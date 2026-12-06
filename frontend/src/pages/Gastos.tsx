@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 
 interface Producto {
@@ -174,6 +175,9 @@ export default function Gestos() {
     return [...filtrados].sort((a, b) => {
       let cmp = 0;
       switch (sortKey) {
+        case "id":
+          cmp = a.id - b.id;
+          break;
         case "fecha":
           cmp = a.fecha.localeCompare(b.fecha);
           break;
@@ -293,6 +297,8 @@ export default function Gestos() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Gastos</h1>
+        <div className="flex items-center gap-2">
+        <BotonActualizar onClick={cargar} loading={loading} />
         {puedeGestionar && (
           <button
             onClick={() => navigate("/financiero/nuevo-gasto")}
@@ -301,6 +307,7 @@ export default function Gestos() {
             + Nuevo Gasto
           </button>
         )}
+        </div>
       </div>
 
       {error && (
@@ -366,6 +373,7 @@ export default function Gestos() {
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-white">
               <tr className="bg-gray-50 border-b text-left">
+                <th className="p-3 font-semibold text-gray-600 cursor-pointer select-none" onClick={() => toggleSort("id")}>ID<SortIcon column="id" /></th>
                 <th className="p-3 font-semibold text-gray-600 cursor-pointer select-none" onClick={() => toggleSort("fecha")}>Fecha<SortIcon column="fecha" /></th>
                 <th className="p-3 font-semibold text-gray-600 cursor-pointer select-none" onClick={() => toggleSort("descripcion")}>Descripción<SortIcon column="descripcion" /></th>
                 <th className="p-3 font-semibold text-gray-600 cursor-pointer select-none" onClick={() => toggleSort("clasificacion")}>Clasificación<SortIcon column="clasificacion" /></th>
@@ -378,7 +386,7 @@ export default function Gestos() {
             <tbody>
               {filtrados.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-8 text-center text-gray-400">
+                  <td colSpan={puedeGestionar ? 8 : 7} className="p-8 text-center text-gray-400">
                     {gastos.length === 0 ? "No hay gastos registrados" : "No se encontraron gastos con esos filtros"}
                   </td>
                 </tr>
@@ -388,6 +396,7 @@ export default function Gestos() {
                       key={g.id}
                       className={`border-b hover:bg-gray-50 ${editId === g.id ? "bg-blue-50" : ""}`}
                     >
+                      <td className="p-3 text-gray-500 font-mono text-xs">{g.id}</td>
                       <td className="p-3 text-gray-600">{new Date(g.fecha).toLocaleDateString("es-CO")}</td>
                       <td className="p-3 font-medium">{g.descripcion}</td>
                       <td className="p-3">

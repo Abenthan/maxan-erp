@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useApi } from "../context/ApiContext";
+import BotonActualizar from "../components/BotonActualizar";
 
 interface RetencionItem {
   venta_id: number;
@@ -36,20 +37,27 @@ export default function Retenciones() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  const cargar = useCallback(() => {
+    setLoading(true);
+    setError("");
     api.get<RetencionItem[]>("/cartera/retenciones")
       .then(setItems)
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [api]);
 
+  useEffect(() => { cargar(); }, [cargar]);
+
   const totalRetenciones = items.reduce((s, i) => s + Number(i.retencion_total), 0);
 
-  if (loading) return <p className="text-gray-500">Cargando retenciones...</p>;
+  if (loading && items.length === 0) return <p className="text-gray-500">Cargando retenciones...</p>;
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-gray-900 mb-6">Retenciones</h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">Retenciones</h1>
+        <BotonActualizar onClick={cargar} loading={loading} />
+      </div>
 
       {error && (
         <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">{error}</div>
