@@ -1,5 +1,7 @@
 FROM node:20-alpine
 WORKDIR /app
+# Cliente PostgreSQL 16 (igual al servidor) para el backup (/api/backup/descargar)
+RUN apk add --no-cache postgresql16-client
 COPY package*.json ./
 RUN npm install
 COPY . .

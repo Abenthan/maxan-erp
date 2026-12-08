@@ -6,6 +6,8 @@ COPY . .
 
 FROM node:20-alpine
 WORKDIR /app
+# Cliente PostgreSQL 16 (igual al servidor) para el backup (/api/backup/descargar)
+RUN apk add --no-cache postgresql16-client
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/src ./src

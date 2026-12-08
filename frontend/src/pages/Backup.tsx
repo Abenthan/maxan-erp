@@ -5,7 +5,7 @@ export default function Backup() {
   const puedeGestionar = usePermiso("usuarios.gestionar");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [status, setStatus] = useState<{ disponible: boolean; version?: string; modo?: string } | null>(null);
+  const [status, setStatus] = useState<{ disponible: boolean; version?: string | null; modo?: string; servidor?: string; detalle?: string } | null>(null);
 
   useEffect(() => {
     fetch("/api/backup/verificar", {
@@ -29,6 +29,11 @@ export default function Backup() {
         throw new Error(err.error);
       }
       const blob = await response.blob();
+      // El backend termina el archivo con una marca; si no está, el backup quedó cortado
+      const final = await blob.slice(Math.max(0, blob.size - 200)).text();
+      if (!final.includes("FIN DEL BACKUP MAXAN")) {
+        throw new Error("El backup llegó incompleto. Intente de nuevo.");
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -68,13 +73,16 @@ export default function Backup() {
         {status && (
           <div className={`p-3 rounded-lg mb-4 text-sm ${status.disponible ? "bg-green-50 border border-green-200 text-green-800" : "bg-red-50 border border-red-200 text-red-700"}`}>
             {status.disponible ? (
-              <>pg_dump disponible{status.modo ? ` (vía ${status.modo === "docker" ? "Docker: " + status.version : "host directo"})` : ""}</>
+              <>
+                Listo para generar el backup.
+                <span className="block text-xs text-green-700 mt-1">
+                  {status.version}{status.servidor ? ` · servidor PostgreSQL ${status.servidor}` : ""}{status.modo === "docker" ? " · vía Docker" : ""}
+                </span>
+              </>
             ) : (
               <>
-                pg_dump no est&aacute; disponible en el servidor.
-                {status.modo === "docker"
-                  ? " Verifique que Docker est&eacute; corriendo y el contenedor 'maxan_db_dev' exista."
-                  : " Instale el cliente PostgreSQL o configure DB_USE_DOCKER=true en el .env"}
+                No se puede generar el backup.
+                {status.detalle ? ` ${status.detalle}` : " No se pudo verificar pg_dump en el servidor."}
               </>
             )}
           </div>
