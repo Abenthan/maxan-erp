@@ -86,6 +86,23 @@ async function createPago(req, res) {
 
     await client.query("BEGIN");
 
+    // Guardar la retención a nivel factura ANTES de validar saldos: el saldo de la
+    // factura se calcula descontando la retención. Si llega `retencion` (incluso 0)
+    // reemplaza la registrada; si no llega, no se toca.
+    for (const app of aplicaciones) {
+      if (!app.venta_id || app.retencion === undefined || app.retencion === null || app.retencion === "") continue;
+      const retencion = parseFloat(app.retencion);
+      if (isNaN(retencion) || retencion < 0) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: `Retención inválida para la factura ${app.venta_id}` });
+      }
+      await client.query(
+        `UPDATE facturacion.ventas SET valor_retencion_fuente = $1 WHERE id = $2`,
+        [retencion, app.venta_id]
+      );
+      await client.query("SELECT cartera.fn_recalcular_saldo($1)", [app.venta_id]);
+    }
+
     // Validar que lo aplicado no supere el saldo real de cada factura.
     // Se agrega por venta porque la UNIQUE(pago_id, venta_id) impide duplicados.
     const porVenta = new Map();
@@ -108,17 +125,6 @@ async function createPago(req, res) {
         return res.status(409).json({
           error: `El valor aplicado a la factura ${ventaId} supera su saldo pendiente`,
         });
-      }
-    }
-
-    // Guardar retención a nivel factura
-    for (const app of aplicaciones) {
-      const retencion = parseFloat(app.retencion) || 0;
-      if (retencion > 0 && app.venta_id) {
-        await client.query(
-          `UPDATE facturacion.ventas SET valor_retencion_fuente = $1 WHERE id = $2`,
-          [retencion, app.venta_id]
-        );
       }
     }
 
@@ -377,6 +383,8 @@ async function getFacturasPendientesCliente(req, res) {
               COALESCE(v.valor_notas_credito, 0) AS valor_notas_credito,
               (v.valor_a_pagar - COALESCE(v.valor_notas_credito, 0)) AS valor_neto,
               v.valor_retencion_fuente,
+              -- base para calcular la retención en la fuente por porcentaje (antes de IVA)
+              COALESCE(NULLIF(v.valor_subtotal, 0), v.valor_a_pagar) AS base_retencion,
               COALESCE(v.saldo_pendiente, v.valor_a_pagar) AS saldo_pendiente
        FROM facturacion.ventas v
        WHERE v.receptor_id = $1

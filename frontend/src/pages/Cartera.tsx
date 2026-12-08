@@ -112,13 +112,33 @@ export default function Cartera() {
   const [pagoObservaciones, setPagoObservaciones] = useState("");
   const [pagoValor, setPagoValor] = useState("");
   const [pagoAplicaciones, setPagoAplicaciones] = useState<Record<number, string>>({});
+  // Retención por factura: valor en pesos y porcentaje sobre la base (se calculan uno del otro)
   const [retenciones, setRetenciones] = useState<Record<number, string>>({});
+  const [porcentajes, setPorcentajes] = useState<Record<number, string>>({});
+  // Facturas que el usuario quitó de la distribución (no hacen parte de este pago)
+  const [excluidas, setExcluidas] = useState<Set<number>>(new Set());
   const [guardando, setGuardando] = useState(false);
 
-  function saldoNeto(f: any, retencionManual = 0): number {
-    const base = Number(f.saldo_pendiente);
-    const ret = retencionManual || Number(f.valor_retencion_fuente || 0);
-    return Math.max(base - ret, 0);
+  const num = (v: string | number | null | undefined) => {
+    const n = typeof v === "number" ? v : parseFloat(v ?? "");
+    return isNaN(n) ? 0 : n;
+  };
+  const redondear = (n: number) => Math.round(n * 100) / 100;
+  /** Saldo antes de retención: saldo_pendiente ya descuenta la retención registrada. */
+  const saldoBruto = (f: any) => num(f.saldo_pendiente) + num(f.valor_retencion_fuente);
+  const baseRetencion = (f: any) => num(f.base_retencion) || num(f.valor_neto);
+  const retDe = (ventaId: number) => num(retenciones[ventaId]);
+  const netoMax = (f: any, ret: number) => Math.max(redondear(saldoBruto(f) - ret), 0);
+  const facturasIncluidas = useMemo(
+    () => facturasCliente.filter((f) => !excluidas.has(f.venta_id)),
+    [facturasCliente, excluidas]
+  );
+
+  function recalcularTotal(apps: Record<number, string>, excl: Set<number> = excluidas) {
+    const total = facturasCliente
+      .filter((f) => !excl.has(f.venta_id))
+      .reduce((s, f) => s + num(apps[f.venta_id]), 0);
+    setPagoValor(String(redondear(total)));
   }
 
   function abrirModal(clienteId: number, clienteNombre: string) {
@@ -132,55 +152,98 @@ export default function Cartera() {
     setPagoValor("");
     setPagoAplicaciones({});
     setRetenciones({});
+    setPorcentajes({});
+    setExcluidas(new Set());
     setCargandoFacturas(true);
     api.get<any[]>(`/cartera/clientes-deuda/${clienteId}/facturas`)
       .then((facturas) => {
         setFacturasCliente(facturas);
-        const totalDeuda = facturas.reduce((s: number, f: any) => s + saldoNeto(f), 0);
-        setPagoValor(totalDeuda.toString());
         const apps: Record<number, string> = {};
-        facturas.forEach((f: any) => { apps[f.venta_id] = String(saldoNeto(f)); });
+        const rets: Record<number, string> = {};
+        const pcts: Record<number, string> = {};
+        let total = 0;
+        facturas.forEach((f: any) => {
+          const ret = num(f.valor_retencion_fuente);
+          const base = num(f.base_retencion) || num(f.valor_neto);
+          if (ret > 0) {
+            rets[f.venta_id] = String(ret);
+            if (base > 0) pcts[f.venta_id] = String(redondear((ret / base) * 100));
+          }
+          const neto = Math.max(num(f.saldo_pendiente), 0); // = saldo bruto - retención registrada
+          apps[f.venta_id] = String(neto);
+          total += neto;
+        });
+        setRetenciones(rets);
+        setPorcentajes(pcts);
         setPagoAplicaciones(apps);
+        setPagoValor(String(redondear(total)));
       })
       .catch((e) => setError(e.message))
       .finally(() => setCargandoFacturas(false));
     setShowModal(true);
   }
 
+  /** Aplica una retención nueva a la factura y ajusta "A pagar" y el total. */
+  function aplicarRetencion(f: any, retNueva: number) {
+    const anterior = netoMax(f, retDe(f.venta_id));
+    const nuevo = netoMax(f, retNueva);
+    const actual = num(pagoAplicaciones[f.venta_id]);
+    // Si pagaba el saldo completo sigue pagándolo completo; si era un abono, no superar el nuevo máximo
+    const valor = actual >= anterior - 0.005 ? nuevo : Math.min(actual, nuevo);
+    const apps = { ...pagoAplicaciones, [f.venta_id]: String(redondear(valor)) };
+    setPagoAplicaciones(apps);
+    recalcularTotal(apps);
+  }
+
+  function handlePorcentajeChange(ventaId: number, valor: string) {
+    const f = facturasCliente.find((ff) => ff.venta_id === ventaId);
+    if (!f) return;
+    const pct = Math.min(Math.max(num(valor), 0), 100);
+    const ret = Math.min(Math.round((baseRetencion(f) * pct) / 100), saldoBruto(f));
+    setPorcentajes({ ...porcentajes, [ventaId]: valor });
+    setRetenciones({ ...retenciones, [ventaId]: valor === "" ? "" : String(ret) });
+    aplicarRetencion(f, valor === "" ? 0 : ret);
+  }
+
   function handleRetencionChange(ventaId: number, valor: string) {
     const f = facturasCliente.find((ff) => ff.venta_id === ventaId);
     if (!f) return;
-    const ret = Math.min(Math.max(parseFloat(valor) || 0, 0), Number(f.saldo_pendiente));
-    const nuevasRet = { ...retenciones, [ventaId]: String(ret) };
-    setRetenciones(nuevasRet);
-    const neto = saldoNeto(f, ret);
-    const nuevasApps = { ...pagoAplicaciones, [ventaId]: String(Math.min(parseFloat(pagoAplicaciones[ventaId] || "0"), neto)) };
-    setPagoAplicaciones(nuevasApps);
-    const total = Object.values(nuevasApps).reduce((s, v) => s + (parseFloat(v) || 0), 0);
-    setPagoValor(total.toString());
+    const ret = Math.min(Math.max(num(valor), 0), saldoBruto(f));
+    const base = baseRetencion(f);
+    setRetenciones({ ...retenciones, [ventaId]: valor });
+    setPorcentajes({ ...porcentajes, [ventaId]: valor === "" || base <= 0 ? "" : String(redondear((ret / base) * 100)) });
+    aplicarRetencion(f, ret);
   }
 
   function handleAplicacionChange(ventaId: number, valor: string) {
     const f = facturasCliente.find((ff) => ff.venta_id === ventaId);
     if (!f) return;
-    const ret = parseFloat(retenciones[ventaId] || "0");
-    const maxNeto = Math.max(Number(f.saldo_pendiente) - ret, 0);
-    const v = Math.min(Math.max(parseFloat(valor) || 0, 0), maxNeto);
-    const nuevas = { ...pagoAplicaciones, [ventaId]: String(v || "0") };
+    const v = Math.min(Math.max(num(valor), 0), netoMax(f, retDe(ventaId)));
+    const nuevas = { ...pagoAplicaciones, [ventaId]: valor === "" ? "" : String(v) };
     setPagoAplicaciones(nuevas);
-    const total = Object.values(nuevas).reduce((s, v) => s + (parseFloat(v) || 0), 0);
-    setPagoValor(total.toString());
+    recalcularTotal(nuevas);
   }
 
   function distribuirPorcentaje(pct: number) {
-    const nuevas: Record<number, string> = {};
-    facturasCliente.forEach((f) => {
-      const ret = parseFloat(retenciones[f.venta_id] || "0");
-      nuevas[f.venta_id] = ((saldoNeto(f, ret) * pct) / 100).toFixed(2);
+    const nuevas: Record<number, string> = { ...pagoAplicaciones };
+    facturasIncluidas.forEach((f) => {
+      nuevas[f.venta_id] = String(redondear((netoMax(f, retDe(f.venta_id)) * pct) / 100));
     });
     setPagoAplicaciones(nuevas);
-    const total = Object.values(nuevas).reduce((s, v) => s + (parseFloat(v) || 0), 0);
-    setPagoValor(total.toString());
+    recalcularTotal(nuevas);
+  }
+
+  function quitarFactura(ventaId: number) {
+    const excl = new Set(excluidas);
+    excl.add(ventaId);
+    setExcluidas(excl);
+    recalcularTotal(pagoAplicaciones, excl);
+  }
+
+  function restaurarFacturas() {
+    const excl = new Set<number>();
+    setExcluidas(excl);
+    recalcularTotal(pagoAplicaciones, excl);
   }
 
   async function handleGuardarPago(e: React.FormEvent) {
@@ -189,13 +252,19 @@ export default function Cartera() {
     setGuardando(true);
     setError("");
     try {
-      const aplicaciones = Object.entries(pagoAplicaciones)
-        .filter(([, v]) => parseFloat(v) > 0)
-        .map(([ventaId, valor]) => ({
-          venta_id: parseInt(ventaId, 10),
-          valor_aplicado: parseFloat(valor),
-          retencion: parseFloat(retenciones[parseInt(ventaId, 10)] || "0") || undefined,
+      const aplicaciones = facturasIncluidas
+        .filter((f) => num(pagoAplicaciones[f.venta_id]) > 0)
+        .map((f) => ({
+          venta_id: f.venta_id,
+          valor_aplicado: num(pagoAplicaciones[f.venta_id]),
+          // Siempre se envía (0 = sin retención): reemplaza la registrada en la factura
+          retencion: retDe(f.venta_id),
         }));
+      if (aplicaciones.length === 0) {
+        setError("Indique el valor a pagar de al menos una factura");
+        setGuardando(false);
+        return;
+      }
 
       await api.post("/cartera/pagos", {
         cliente_id: modalClienteId,
@@ -362,7 +431,7 @@ export default function Cartera() {
 
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => !guardando && setShowModal(false)}>
-          <div className="bg-white rounded-xl shadow-xl border border-gray-200 p-6 w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-xl shadow-xl border border-gray-200 p-6 w-full max-w-3xl mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-lg font-semibold text-gray-800 mb-4">Registrar Pago - {modalClienteNombre}</h3>
 
             {cargandoFacturas ? (
@@ -374,6 +443,7 @@ export default function Cartera() {
                     <label className="block text-xs font-medium text-gray-500 mb-1">Fecha de pago</label>
                     <input
                       type="date"
+                      autoFocus
                       value={pagoFecha}
                       onChange={(e) => setPagoFecha(e.target.value)}
                       className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
@@ -436,6 +506,10 @@ export default function Cartera() {
                   {facturasCliente.length === 0 ? (
                     <p className="text-sm text-gray-400">Este cliente no tiene facturas pendientes</p>
                   ) : (
+                    <>
+                    {facturasIncluidas.length === 0 ? (
+                      <p className="text-sm text-gray-400 py-2">Quitó todas las facturas de este pago.</p>
+                    ) : (
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="text-left border-b text-xs text-gray-500">
@@ -443,28 +517,44 @@ export default function Cartera() {
                           <th className="pb-2 font-medium">Fecha</th>
                           <th className="pb-2 font-medium text-right">Vcto</th>
                           <th className="pb-2 font-medium text-right">Saldo</th>
+                          <th className="pb-2 font-medium text-right" title="Porcentaje sobre la base (subtotal antes de IVA)">% retención</th>
                           <th className="pb-2 font-medium text-right">Retención</th>
                           <th className="pb-2 font-medium text-right">A pagar</th>
+                          <th className="pb-2 w-8"><span className="sr-only">Quitar</span></th>
                         </tr>
                       </thead>
                       <tbody>
-                        {facturasCliente.map((f: any) => {
-                          const ret = parseFloat(retenciones[f.venta_id] || "0") || Number(f.valor_retencion_fuente || 0);
-                          return (
+                        {facturasIncluidas.map((f: any) => (
                             <tr key={f.venta_id} className="border-b last:border-0">
                               <td className="py-2 text-gray-800">{f.numero_completo}</td>
                               <td className="py-2 text-gray-600">{formatDate(f.fecha_emision)}</td>
                               <td className="py-2 text-gray-600 text-right">{f.fecha_vencimiento_pago ? formatDate(f.fecha_vencimiento_pago) : "-"}</td>
-                              <td className="py-2 text-right font-medium">{formatCurrency(Number(f.saldo_pendiente))}</td>
+                              <td className="py-2 text-right font-medium" title={`Base retención: ${formatCurrency(baseRetencion(f))}`}>
+                                {formatCurrency(saldoBruto(f))}
+                              </td>
+                              <td className="py-2 text-right">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  max="100"
+                                  placeholder="0"
+                                  aria-label={`Porcentaje de retención de ${f.numero_completo}`}
+                                  value={porcentajes[f.venta_id] ?? ""}
+                                  onChange={(e) => handlePorcentajeChange(f.venta_id, e.target.value)}
+                                  className="w-16 px-2 py-1 text-xs border border-gray-300 rounded text-right focus:outline-none focus:ring-2 focus:ring-orange-500 text-orange-600"
+                                />
+                              </td>
                               <td className="py-2 text-right">
                                 <input
                                   type="number"
                                   step="0.01"
                                   min="0"
                                   placeholder="0"
-                                  value={retenciones[f.venta_id] || ""}
+                                  aria-label={`Valor de retención de ${f.numero_completo}`}
+                                  value={retenciones[f.venta_id] ?? ""}
                                   onChange={(e) => handleRetencionChange(f.venta_id, e.target.value)}
-                                  className="w-20 px-2 py-1 text-xs border border-gray-300 rounded text-right focus:outline-none focus:ring-2 focus:ring-orange-500 text-orange-600"
+                                  className="w-24 px-2 py-1 text-xs border border-gray-300 rounded text-right focus:outline-none focus:ring-2 focus:ring-orange-500 text-orange-600"
                                 />
                               </td>
                               <td className="py-2 text-right">
@@ -472,17 +562,45 @@ export default function Cartera() {
                                   type="number"
                                   step="0.01"
                                   min="0"
-                                  max={saldoNeto(f, ret)}
-                                  value={pagoAplicaciones[f.venta_id] || ""}
+                                  max={netoMax(f, retDe(f.venta_id))}
+                                  aria-label={`Valor a pagar de ${f.numero_completo}`}
+                                  value={pagoAplicaciones[f.venta_id] ?? ""}
                                   onChange={(e) => handleAplicacionChange(f.venta_id, e.target.value)}
                                   className="w-28 px-2 py-1 text-xs border border-gray-300 rounded text-right focus:outline-none focus:ring-2 focus:ring-purple-500"
                                 />
                               </td>
+                              <td className="py-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => quitarFactura(f.venta_id)}
+                                  title="Quitar esta factura del pago"
+                                  aria-label={`Quitar ${f.numero_completo} del pago`}
+                                  className="w-6 h-6 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 leading-none"
+                                >
+                                  ✕
+                                </button>
+                              </td>
                             </tr>
-                          );
-                        })}
+                        ))}
                       </tbody>
+                      <tfoot>
+                        <tr className="border-t text-xs font-semibold text-gray-700">
+                          <td className="pt-2" colSpan={3}>Total ({facturasIncluidas.length})</td>
+                          <td className="pt-2 text-right">{formatCurrency(facturasIncluidas.reduce((s, f) => s + saldoBruto(f), 0))}</td>
+                          <td />
+                          <td className="pt-2 text-right text-orange-600">{formatCurrency(facturasIncluidas.reduce((s, f) => s + retDe(f.venta_id), 0))}</td>
+                          <td className="pt-2 text-right text-purple-700">{formatCurrency(facturasIncluidas.reduce((s, f) => s + num(pagoAplicaciones[f.venta_id]), 0))}</td>
+                          <td />
+                        </tr>
+                      </tfoot>
                     </table>
+                    )}
+                    {excluidas.size > 0 && (
+                      <button type="button" onClick={restaurarFacturas} className="mt-2 text-xs text-purple-700 hover:underline">
+                        Volver a incluir {excluidas.size} factura{excluidas.size === 1 ? "" : "s"} quitada{excluidas.size === 1 ? "" : "s"}
+                      </button>
+                    )}
+                    </>
                   )}
                 </div>
 
@@ -497,7 +615,7 @@ export default function Cartera() {
                   </button>
                   <button
                     type="submit"
-                    disabled={guardando || facturasCliente.length === 0}
+                    disabled={guardando || facturasIncluidas.length === 0}
                     className="px-6 py-2 text-sm rounded-lg bg-purple-600 text-white font-semibold hover:bg-purple-700 disabled:opacity-50"
                   >
                     {guardando ? "Guardando..." : "Confirmar Pago"}
