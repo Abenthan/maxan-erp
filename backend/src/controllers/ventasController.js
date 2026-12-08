@@ -58,6 +58,105 @@ async function resolverReceptor(client, receptor) {
   return receptorId;
 }
 
+// ── Pago de contado de ventas sin factura ───────────────────────────────────
+// Una venta "de contado" lleva un pago en cartera.pagos aplicado solo a ella e
+// identificado por referencia = 'Contado <numero_completo>'. Así entra a Ingresos
+// y la venta queda pagada. El script maxan-db/33_pagos_ventas_sin_factura.sql
+// usa la misma referencia para las ventas antiguas.
+function referenciaContado(numero) {
+  return `Contado ${numero}`;
+}
+
+async function buscarPagoContado(client, ventaId, numero) {
+  const r = await client.query(
+    `SELECT p.id, p.medio_pago_id
+     FROM cartera.pagos p
+     JOIN cartera.pago_aplicaciones pa ON pa.pago_id = p.id AND pa.venta_id = $1
+     WHERE NOT p.anulado AND NOT p.es_anticipo AND p.referencia = $2
+     ORDER BY p.id
+     LIMIT 1`,
+    [ventaId, referenciaContado(numero)]
+  );
+  return r.rows[0] || null;
+}
+
+async function anularPagoInterno(client, pagoId, motivo) {
+  await client.query("DELETE FROM cartera.pago_aplicaciones WHERE pago_id = $1", [pagoId]);
+  await client.query(
+    `UPDATE cartera.pagos
+     SET anulado = TRUE, observaciones = COALESCE(observaciones || ' | ', '') || $2, updated_at = now()
+     WHERE id = $1`,
+    [pagoId, motivo]
+  );
+}
+
+/**
+ * Deja el pago de contado de la venta coherente con su forma de pago:
+ * - contado: crea o actualiza el pago por lo que falte pagar (total neto - retención - otros pagos).
+ * - credito (o nada por pagar): anula el pago de contado si existía.
+ * Luego recalcula saldo y estado de la venta.
+ */
+async function sincronizarPagoContado(client, ventaId, formaPago, medioPagoId) {
+  const vr = await client.query(
+    `SELECT id, numero_completo, fecha_emision, receptor_id, valor_a_pagar,
+            COALESCE(valor_notas_credito, 0) AS nc, COALESCE(valor_retencion_fuente, 0) AS ret
+     FROM facturacion.ventas WHERE id = $1 FOR UPDATE`,
+    [ventaId]
+  );
+  const v = vr.rows[0];
+  if (!v) return;
+
+  const existente = await buscarPagoContado(client, ventaId, v.numero_completo);
+  const otros = await client.query(
+    `SELECT COALESCE(SUM(valor_aplicado), 0) AS total
+     FROM cartera.pago_aplicaciones WHERE venta_id = $1 AND pago_id <> $2`,
+    [ventaId, existente ? existente.id : 0]
+  );
+  const porPagar =
+    Math.round((Number(v.valor_a_pagar) - Number(v.nc) - Number(v.ret) - Number(otros.rows[0].total)) * 100) / 100;
+
+  if (formaPago === "contado" && porPagar > 0) {
+    if (existente) {
+      await client.query(
+        `UPDATE cartera.pagos
+         SET cliente_id = $2, medio_pago_id = $3, fecha_pago = $4, valor_total = $5, updated_at = now()
+         WHERE id = $1`,
+        [existente.id, v.receptor_id, medioPagoId, v.fecha_emision, porPagar]
+      );
+      await client.query(
+        "UPDATE cartera.pago_aplicaciones SET valor_aplicado = $3 WHERE pago_id = $1 AND venta_id = $2",
+        [existente.id, ventaId, porPagar]
+      );
+    } else {
+      const pr = await client.query(
+        `INSERT INTO cartera.pagos (cliente_id, medio_pago_id, referencia, fecha_pago, valor_total, observaciones)
+         VALUES ($1, $2, $3, $4, $5, 'Pago de contado registrado con la venta')
+         RETURNING id`,
+        [v.receptor_id, medioPagoId, referenciaContado(v.numero_completo), v.fecha_emision, porPagar]
+      );
+      await client.query(
+        "INSERT INTO cartera.pago_aplicaciones (pago_id, venta_id, valor_aplicado) VALUES ($1, $2, $3)",
+        [pr.rows[0].id, ventaId, porPagar]
+      );
+    }
+  } else if (existente) {
+    await anularPagoInterno(client, existente.id, "ANULADO (venta cambiada a crédito)");
+  }
+
+  await client.query("SELECT cartera.fn_recalcular_saldo($1)", [ventaId]);
+}
+
+/** Valida forma/medio de pago del body. Devuelve { formaPago, medioPagoId } o lanza HttpError. */
+async function leerFormaPago(client, body) {
+  const formaPago = body.forma_pago === "credito" ? "credito" : "contado";
+  if (formaPago === "credito") return { formaPago, medioPagoId: null };
+  const medioPagoId = Number(body.medio_pago_id) || null;
+  if (!medioPagoId) throw new HttpError(400, "Seleccione el medio de pago de la venta de contado");
+  const m = await client.query("SELECT 1 FROM cartera.medios_pago WHERE id = $1", [medioPagoId]);
+  if (m.rows.length === 0) throw new HttpError(400, "El medio de pago seleccionado no existe");
+  return { formaPago, medioPagoId };
+}
+
 async function listItems(req, res) {
   const pool = getPool(req);
   const { id, venta_id, descripcion, fecha_desde, fecha_hasta } = req.query;
@@ -157,6 +256,7 @@ async function create(req, res) {
 
     await client.query("BEGIN");
 
+    const { formaPago, medioPagoId } = await leerFormaPago(client, req.body);
     const receptorId = await resolverReceptor(client, receptor);
 
     const emisorResult = await client.query(
@@ -220,6 +320,7 @@ async function create(req, res) {
       itemsCreados.push(itemResult.rows[0]);
     }
 
+    await sincronizarPagoContado(client, ventaId, formaPago, medioPagoId);
     await client.query("COMMIT");
 
     res.status(201).json({
@@ -248,8 +349,17 @@ async function getById(req, res) {
   try {
     const ventaResult = await pool.query(
       `SELECT v.*, t.razon_social, t.numero_documento, t.tipo_documento,
-              t.direccion, t.ciudad
+              t.direccion, t.ciudad,
+              pc.medio_pago_id,
+              CASE WHEN pc.id IS NOT NULL THEN 'contado' ELSE 'credito' END AS forma_pago
        FROM facturacion.ventas v
+       LEFT JOIN LATERAL (
+         SELECT p.id, p.medio_pago_id
+         FROM cartera.pagos p
+         JOIN cartera.pago_aplicaciones pa ON pa.pago_id = p.id AND pa.venta_id = v.id
+         WHERE NOT p.anulado AND NOT p.es_anticipo AND p.referencia = 'Contado ' || v.numero_completo
+         ORDER BY p.id LIMIT 1
+       ) pc ON true
        JOIN generales.terceros t ON t.id = v.receptor_id
        WHERE v.id = $1`,
       [id]
@@ -308,6 +418,7 @@ async function update(req, res) {
 
     await client.query("BEGIN");
 
+    const { formaPago, medioPagoId } = await leerFormaPago(client, req.body);
     const receptorId = await resolverReceptor(client, receptor);
 
     const subtotal = items.reduce((s, it) => s + (it.valor_linea || 0), 0);
@@ -350,7 +461,7 @@ async function update(req, res) {
       itemsCreados.push(itemResult.rows[0]);
     }
 
-    await client.query("SELECT cartera.fn_recalcular_saldo($1)", [id]);
+    await sincronizarPagoContado(client, Number(id), formaPago, medioPagoId);
     await client.query("COMMIT");
 
     res.json({
@@ -410,6 +521,19 @@ async function remove(req, res) {
       `UPDATE helpdesk.casos SET venta_item_id = NULL WHERE venta_item_id IN (SELECT id FROM facturacion.ventas_items WHERE venta_id = $1)`,
       [id]
     );
+    // Los pagos (no anticipos) que solo se aplicaban a esta venta se anulan: si no,
+    // quedarían vivos sin aplicar y seguirían contando como ingreso.
+    const pagosSolo = await client.query(
+      `SELECT p.id
+       FROM cartera.pagos p
+       WHERE NOT p.anulado AND NOT p.es_anticipo
+         AND EXISTS (SELECT 1 FROM cartera.pago_aplicaciones pa WHERE pa.pago_id = p.id AND pa.venta_id = $1)
+         AND NOT EXISTS (SELECT 1 FROM cartera.pago_aplicaciones pa WHERE pa.pago_id = p.id AND pa.venta_id <> $1)`,
+      [id]
+    );
+    for (const p of pagosSolo.rows) {
+      await anularPagoInterno(client, p.id, "ANULADO (venta eliminada)");
+    }
     await client.query(
       `DELETE FROM cartera.pago_aplicaciones WHERE venta_id = $1`,
       [id]

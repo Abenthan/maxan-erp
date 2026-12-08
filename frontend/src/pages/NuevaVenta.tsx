@@ -56,6 +56,11 @@ export default function NuevaVenta() {
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
   const [productos, setProductos] = useState<Product[]>([]);
   const [cargandoDatos, setCargandoDatos] = useState(!!id);
+  // Forma de pago: "contado" registra el pago automáticamente (entra a Ingresos);
+  // "credito" deja la venta pendiente para registrar el pago en Cartera.
+  const [formaPago, setFormaPago] = useState<"contado" | "credito">("contado");
+  const [medioPagoId, setMedioPagoId] = useState("");
+  const [mediosPago, setMediosPago] = useState<{ id: number; nombre: string }[]>([]);
 
   const editandoId = id ? Number(id) : null;
 
@@ -64,12 +69,24 @@ export default function NuevaVenta() {
   }, []);
 
   useEffect(() => {
+    api.get<{ id: number; nombre: string }[]>("/cartera/medios-pago")
+      .then((medios) => {
+        setMediosPago(medios);
+        // Por defecto Transferencia; en edición se respeta el medio guardado.
+        const transferencia = medios.find((m) => /transfer/i.test(m.nombre)) ?? medios[0];
+        setMedioPagoId((actual) => actual || (transferencia ? String(transferencia.id) : ""));
+      })
+      .catch(() => {});
+  }, [api]);
+
+  useEffect(() => {
     if (editandoId) {
       Promise.all([
         api.get<{
           id: number; receptor_id: number; fecha_emision: string; observaciones: string; cufe: string | null;
           razon_social: string; numero_documento: string; tipo_documento: string;
           direccion: string; ciudad: string;
+          forma_pago: "contado" | "credito"; medio_pago_id: number | null;
           items: { id: number; producto_id: number | null; descripcion: string; codigo_producto: string; cantidad: string; valor_unitario: string; inventariable: boolean; numero_linea: number }[];
         }>(`/ventas/${editandoId}`),
         api.get<Product[]>("/productos"),
@@ -84,6 +101,8 @@ export default function NuevaVenta() {
           setCiudad(data.ciudad || "");
           setFecha(data.fecha_emision ? data.fecha_emision.slice(0, 10) : "");
           setObservaciones(data.observaciones || "");
+          setFormaPago(data.forma_pago === "contado" ? "contado" : "credito");
+          if (data.medio_pago_id) setMedioPagoId(String(data.medio_pago_id));
           if (data.items && data.items.length > 0) {
             setLineas(data.items.map((it) => {
               prods.find((pr) => pr.id === it.producto_id);
@@ -306,6 +325,8 @@ export default function NuevaVenta() {
         },
         fecha_emision: fecha,
         observaciones: observaciones.trim() || undefined,
+        forma_pago: formaPago,
+        medio_pago_id: formaPago === "contado" ? Number(medioPagoId) || undefined : undefined,
         items: lineas
           .filter((l) => l.producto_id && l.valor_unitario)
           .map((l) => {
@@ -486,6 +507,46 @@ export default function NuevaVenta() {
                 className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
               />
             </div>
+            <div className="mt-4 flex flex-wrap items-end gap-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-500 mb-1">Forma de pago</label>
+                <div className="inline-flex rounded-lg border border-gray-300 overflow-hidden">
+                  {(["contado", "credito"] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setFormaPago(f)}
+                      className={`px-4 py-2 text-sm font-medium ${
+                        formaPago === f ? "bg-blue-600 text-white" : "bg-white text-gray-700 hover:bg-gray-50"
+                      }`}
+                    >
+                      {f === "contado" ? "Contado" : "Crédito"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {formaPago === "contado" ? (
+                <div className="min-w-[200px]">
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Medio de pago *</label>
+                  <select
+                    value={medioPagoId}
+                    onChange={(e) => setMedioPagoId(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">Seleccione...</option>
+                    {mediosPago.map((m) => (
+                      <option key={m.id} value={m.id}>{m.nombre}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              <p className="text-xs text-gray-500 pb-2">
+                {formaPago === "contado"
+                  ? "El pago se registra automáticamente con la fecha de la venta y suma en Ingresos."
+                  : "La venta queda pendiente; registre el pago después en Cartera → Pagos."}
+              </p>
+            </div>
           </div>
 
           <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
@@ -652,7 +713,7 @@ export default function NuevaVenta() {
               </button>
               <button
                 type="submit"
-                disabled={guardando || !cliente.trim() || (tipoDoc && !(nit ?? "").trim()) || total <= 0}
+                disabled={guardando || !cliente.trim() || (tipoDoc && !(nit ?? "").trim()) || total <= 0 || (formaPago === "contado" && !medioPagoId)}
                 className="px-6 py-2 text-sm rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50"
               >
                 {guardando ? (editandoId ? "Actualizando..." : "Guardando...") : (editandoId ? "Actualizar Venta" : "Guardar Venta")}
