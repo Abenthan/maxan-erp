@@ -103,8 +103,6 @@ export default function Gestos() {
   const [vinculoModalOpen, setVinculoModalOpen] = useState(false);
   const [vinculoGastoId, setVinculoGastoId] = useState<number | null>(null);
   const [ventaModalGasto, setVentaModalGasto] = useState<Gasto | null>(null);
-  const [ventaItemInfo, setVentaItemInfo] = useState<VentaItemInfo | null>(null);
-  const [loadingVentaInfo, setLoadingVentaInfo] = useState(false);
 
   const cargar = useCallback(() => {
     setLoading(true);
@@ -132,22 +130,6 @@ export default function Gestos() {
     setVrUnit("");
     setFecha(new Date().toISOString().slice(0, 10));
     setProductoId("");
-  }
-
-  async function abrirVentaModal(g: Gasto) {
-    setVentaModalGasto(g);
-    setVentaItemInfo(null);
-    if (g.venta_item_id) {
-      setLoadingVentaInfo(true);
-      try {
-        const items = await api.get<VentaItemInfo[]>(`/ventas/items?id=${g.venta_item_id}`);
-        setVentaItemInfo(items[0] || null);
-      } catch {
-        setVentaItemInfo(null);
-      } finally {
-        setLoadingVentaInfo(false);
-      }
-    }
   }
 
   function toggleSort(key: keyof Gasto) {
@@ -434,7 +416,7 @@ export default function Gestos() {
                             </button>
                             <button
                               type="button"
-                              onClick={(e) => { e.stopPropagation(); abrirVentaModal(g); }}
+                              onClick={(e) => { e.stopPropagation(); setVentaModalGasto(g); }}
                               className={`px-2.5 py-1.5 text-xs rounded-lg ${
                                 g.venta_item_id
                                   ? "bg-purple-600 text-white hover:bg-purple-700"
@@ -743,78 +725,13 @@ export default function Gestos() {
       )}
 
       {ventaModalGasto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setVentaModalGasto(null)}>
-          <div className="bg-white rounded-xl shadow-xl border border-gray-200 p-6 w-full max-w-lg mx-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-semibold text-gray-800 mb-4">Información de Venta</h3>
-
-            {!ventaModalGasto.venta_item_id ? (
-              <div className="p-6 text-center text-gray-400">
-                <p className="text-sm">Este gasto no está vinculado a ninguna venta.</p>
-              </div>
-            ) : loadingVentaInfo ? (
-              <div className="p-6 text-center text-gray-400">
-                <p className="text-sm">Cargando información de la venta...</p>
-              </div>
-            ) : !ventaItemInfo ? (
-              <div className="p-6 text-center text-red-500">
-                <p className="text-sm">No se pudo cargar la información de la venta.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="p-4 bg-purple-50 border border-purple-200 rounded-lg space-y-2">
-                  <div className="flex justify-between">
-                    <span className="text-xs text-gray-500">Factura</span>
-                    <span className="text-sm font-medium">{String(ventaItemInfo.numero_completo || "")}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-xs text-gray-500">Cliente</span>
-                    <span className="text-sm font-medium">{String(ventaItemInfo.cliente || "")}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-xs text-gray-500">NIT</span>
-                    <span className="text-sm font-medium">{String(ventaItemInfo.nit_cliente || "")}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-xs text-gray-500">Fecha</span>
-                    <span className="text-sm font-medium">{ventaItemInfo.fecha_emision ? new Date(String(ventaItemInfo.fecha_emision)).toLocaleDateString("es-CO") : ""}</span>
-                  </div>
-                  <hr className="border-purple-200" />
-                  <div className="flex justify-between">
-                    <span className="text-xs text-gray-500">Línea</span>
-                    <span className="text-sm font-medium">#{String(ventaItemInfo.numero_linea || "")}</span>
-                  </div>
-                  <div>
-                    <span className="text-xs text-gray-500">Descripción</span>
-                    <p className="text-sm font-medium mt-0.5">{String(ventaItemInfo.descripcion || "")}</p>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-xs text-gray-500">Valor</span>
-                    <span className="text-sm font-bold text-purple-700">
-                      {formatCurrency(Number(ventaItemInfo.valor_linea || 0))}
-                    </span>
-                  </div>
-                  {ventaItemInfo.cufe && (
-                    <div className="flex justify-between">
-                      <span className="text-xs text-gray-500">CUFE</span>
-                      <span className="text-xs font-mono text-gray-500 truncate max-w-[200px]" title={String(ventaItemInfo.cufe)}>
-                        {String(ventaItemInfo.cufe).slice(0, 20)}...
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="flex justify-end mt-4">
-              <button
-                onClick={() => setVentaModalGasto(null)}
-                className="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50"
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
+        <VentaGastoModal
+          gasto={ventaModalGasto}
+          productoNombre={productos.find((p) => p.id === ventaModalGasto.producto_id)?.nombre}
+          api={api}
+          onClose={() => setVentaModalGasto(null)}
+          onCambio={(g) => { setVentaModalGasto(g); cargar(); }}
+        />
       )}
     </div>
   );
@@ -956,6 +873,201 @@ function VinculoProductoModal({ gastoId, productos, productoActual, api, onClose
           >
             {guardando ? "Guardando..." : "Vincular Producto"}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Modal "Venta" de un gasto: muestra la línea de venta vinculada y permite
+ * vincular el gasto a una línea, cambiarla o desvincularlo (PUT /gastos/:id/vincular).
+ */
+function VentaGastoModal({ gasto, productoNombre, api, onClose, onCambio }: {
+  gasto: Gasto;
+  productoNombre?: string;
+  api: ReturnType<typeof useApi>;
+  onClose: () => void;
+  onCambio: (g: Gasto) => void;
+}) {
+  const [info, setInfo] = useState<VentaItemInfo | null>(null);
+  const [cargandoInfo, setCargandoInfo] = useState(false);
+  const [buscando, setBuscando] = useState(!gasto.venta_item_id);
+  const [busqueda, setBusqueda] = useState("");
+  const [resultados, setResultados] = useState<VentaItemInfo[]>([]);
+  const [cargandoLista, setCargandoLista] = useState(false);
+  const [seleccion, setSeleccion] = useState<VentaItemInfo | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+
+  // Línea vinculada actualmente
+  useEffect(() => {
+    if (!gasto.venta_item_id) { setInfo(null); return; }
+    let vigente = true;
+    setCargandoInfo(true);
+    api.get<VentaItemInfo[]>("/ventas/items", { id: String(gasto.venta_item_id) })
+      .then((items) => { if (vigente) setInfo(items[0] || null); })
+      .catch(() => { if (vigente) setInfo(null); })
+      .finally(() => { if (vigente) setCargandoInfo(false); });
+    return () => { vigente = false; };
+  }, [api, gasto.venta_item_id]);
+
+  // Búsqueda de líneas de venta (con pausa para no consultar en cada tecla)
+  useEffect(() => {
+    if (!buscando) return;
+    let vigente = true;
+    const t = setTimeout(() => {
+      setCargandoLista(true);
+      const params: Record<string, string> = { limit: "50" };
+      if (busqueda.trim()) params.q = busqueda.trim();
+      api.get<VentaItemInfo[]>("/ventas/items", params)
+        .then((items) => { if (vigente) setResultados(items); })
+        .catch((e) => { if (vigente) setError(e.message || "Error al buscar ventas"); })
+        .finally(() => { if (vigente) setCargandoLista(false); });
+    }, 300);
+    return () => { vigente = false; clearTimeout(t); };
+  }, [api, buscando, busqueda]);
+
+  async function guardarVinculo(ventaItemId: number | null) {
+    setGuardando(true);
+    setError("");
+    try {
+      const actualizado = await api.put<Gasto>(`/gastos/${gasto.id}/vincular`, { venta_item_id: ventaItemId });
+      setSeleccion(null);
+      setBusqueda("");
+      setBuscando(ventaItemId === null);
+      onCambio({ ...gasto, ...actualizado });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Error al guardar el vínculo");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  const fecha = (d: string) => (d ? new Date(d).toLocaleDateString("es-CO") : "");
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => !guardando && onClose()}>
+      <div className="bg-white rounded-xl shadow-xl border border-gray-200 p-6 w-full max-w-2xl mx-4 max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <h3 className="text-lg font-semibold text-gray-800">Venta del gasto</h3>
+        <p className="text-xs text-gray-500 mb-4">
+          Gasto #{gasto.id} · {gasto.descripcion} · {formatCurrency(Number(gasto.valor_total))} · {fecha(gasto.fecha)}
+        </p>
+
+        {error && <div className="mb-3 p-2 bg-red-50 border border-red-200 rounded text-sm text-red-700">{error}</div>}
+
+        {/* Venta vinculada */}
+        {gasto.venta_item_id && (
+          cargandoInfo ? (
+            <p className="p-4 text-center text-sm text-gray-400">Cargando información de la venta...</p>
+          ) : !info ? (
+            <p className="p-4 text-center text-sm text-red-500">No se pudo cargar la información de la venta.</p>
+          ) : (
+            <div className="p-4 bg-purple-50 border border-purple-200 rounded-lg space-y-2">
+              <div className="flex justify-between"><span className="text-xs text-gray-500">Factura</span><span className="text-sm font-medium">{info.numero_completo}</span></div>
+              <div className="flex justify-between"><span className="text-xs text-gray-500">Cliente</span><span className="text-sm font-medium">{info.cliente || ""}</span></div>
+              <div className="flex justify-between"><span className="text-xs text-gray-500">NIT</span><span className="text-sm font-medium">{info.nit_cliente || ""}</span></div>
+              <div className="flex justify-between"><span className="text-xs text-gray-500">Fecha</span><span className="text-sm font-medium">{fecha(info.fecha_emision)}</span></div>
+              <hr className="border-purple-200" />
+              <div className="flex justify-between"><span className="text-xs text-gray-500">Línea</span><span className="text-sm font-medium">#{info.numero_linea}</span></div>
+              <div><span className="text-xs text-gray-500">Descripción</span><p className="text-sm font-medium mt-0.5">{info.descripcion}</p></div>
+              <div className="flex justify-between"><span className="text-xs text-gray-500">Valor</span><span className="text-sm font-bold text-purple-700">{formatCurrency(Number(info.valor_linea || 0))}</span></div>
+              {info.cufe && (
+                <div className="flex justify-between">
+                  <span className="text-xs text-gray-500">CUFE</span>
+                  <span className="text-xs font-mono text-gray-500 truncate max-w-[200px]" title={info.cufe}>{info.cufe.slice(0, 20)}...</span>
+                </div>
+              )}
+            </div>
+          )
+        )}
+        {gasto.venta_item_id && !buscando && (
+          <div className="flex gap-2 mt-3">
+            <button type="button" onClick={() => setBuscando(true)} disabled={guardando}
+              className="px-3 py-1.5 text-xs rounded-lg border border-purple-600 text-purple-700 hover:bg-purple-50 disabled:opacity-50">
+              Cambiar venta
+            </button>
+            <button type="button" onClick={() => { if (confirm("¿Desvincular este gasto de la venta?")) guardarVinculo(null); }} disabled={guardando}
+              className="px-3 py-1.5 text-xs rounded-lg border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50">
+              Desvincular
+            </button>
+          </div>
+        )}
+
+        {/* Buscar y asociar una venta */}
+        {buscando && (
+          <div className="flex flex-col min-h-0 mt-1">
+            <p className="text-sm font-medium text-gray-700 mb-2">
+              {gasto.venta_item_id ? "Cambiar a otra línea de venta" : "Asociar a una venta"}
+            </p>
+            {gasto.producto_id && (
+              <p className="mb-2 p-2 text-xs bg-amber-50 border border-amber-200 rounded text-amber-800">
+                Este gasto está asociado al producto {productoNombre ? <strong>{productoNombre}</strong> : `#${gasto.producto_id}`}. Al vincularlo a una venta se quita el producto (un gasto no puede tener ambos).
+              </p>
+            )}
+            <input
+              type="text"
+              autoFocus
+              value={busqueda}
+              onChange={(e) => { setBusqueda(e.target.value); setSeleccion(null); }}
+              placeholder="Buscar por N° de venta/factura, cliente, NIT o descripción..."
+              aria-label="Buscar venta"
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 mb-2"
+            />
+            <div className="overflow-y-auto border border-gray-200 rounded-lg min-h-0 max-h-72">
+              {cargandoLista && resultados.length === 0 ? (
+                <p className="p-4 text-sm text-gray-400 text-center">Buscando...</p>
+              ) : resultados.length === 0 ? (
+                <p className="p-4 text-sm text-gray-400 text-center">No se encontraron ventas</p>
+              ) : (
+                resultados.map((it) => {
+                  const actual = it.id === gasto.venta_item_id;
+                  const sel = seleccion?.id === it.id;
+                  return (
+                    <button
+                      key={it.id}
+                      type="button"
+                      disabled={actual}
+                      onClick={() => setSeleccion(it)}
+                      className={`w-full text-left px-3 py-2 text-sm border-b border-gray-100 last:border-0 flex items-start gap-3 transition-colors ${
+                        sel ? "bg-purple-100" : actual ? "bg-gray-50 opacity-60 cursor-default" : "hover:bg-purple-50"
+                      }`}
+                    >
+                      <span className={`mt-1 w-4 h-4 rounded-full border-2 shrink-0 ${sel ? "border-purple-600 bg-purple-600" : "border-gray-300"}`} />
+                      <span className="flex-1 min-w-0">
+                        <span className="flex justify-between gap-2">
+                          <span className="font-medium text-gray-800">{it.numero_completo} <span className="text-gray-400 font-normal">· línea #{it.numero_linea}</span></span>
+                          <span className="font-medium text-gray-800 whitespace-nowrap">{formatCurrency(Number(it.valor_linea || 0))}</span>
+                        </span>
+                        <span className="block text-xs text-gray-500 truncate">{fecha(it.fecha_emision)} · {it.cliente || "Sin cliente"}{actual ? " · (vinculada actualmente)" : ""}</span>
+                        <span className="block text-xs text-gray-600 truncate">{it.descripcion}</span>
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <p className="text-xs text-gray-400 mt-1">Se muestran las 50 líneas más recientes que coinciden.</p>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 mt-4">
+          {buscando && gasto.venta_item_id && (
+            <button type="button" onClick={() => { setBuscando(false); setSeleccion(null); setBusqueda(""); }} disabled={guardando}
+              className="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+              Cancelar cambio
+            </button>
+          )}
+          <button type="button" onClick={onClose} disabled={guardando}
+            className="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+            Cerrar
+          </button>
+          {buscando && (
+            <button type="button" onClick={() => seleccion && guardarVinculo(seleccion.id)} disabled={!seleccion || guardando}
+              className="px-4 py-2 text-sm rounded-lg bg-purple-600 text-white font-semibold hover:bg-purple-700 disabled:opacity-50">
+              {guardando ? "Guardando..." : "Asociar venta"}
+            </button>
+          )}
         </div>
       </div>
     </div>

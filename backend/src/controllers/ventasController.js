@@ -159,7 +159,7 @@ async function leerFormaPago(client, body) {
 
 async function listItems(req, res) {
   const pool = getPool(req);
-  const { id, venta_id, descripcion, fecha_desde, fecha_hasta } = req.query;
+  const { id, venta_id, descripcion, fecha_desde, fecha_hasta, q, limit } = req.query;
 
   try {
     let sql = `
@@ -195,7 +195,24 @@ async function listItems(req, res) {
       params.push(fecha_hasta);
     }
 
+    if (q && String(q).trim()) {
+      // Búsqueda general: número de venta/factura, cliente, NIT o descripción de la línea
+      // (sin distinguir mayúsculas ni tildes)
+      const norm = (col) => `translate(lower(${col}), 'áéíóúüñ', 'aeiouun')`;
+      sql += ` AND (${norm("v.numero_completo")} LIKE ${norm(`$${idx}`)}
+                    OR ${norm("t.razon_social")} LIKE ${norm(`$${idx}`)}
+                    OR ${norm("t.numero_documento")} LIKE ${norm(`$${idx}`)}
+                    OR ${norm("vi.descripcion")} LIKE ${norm(`$${idx}`)})`;
+      params.push(`%${String(q).trim()}%`);
+      idx++;
+    }
+
     sql += " ORDER BY v.fecha_emision DESC, vi.venta_id, vi.numero_linea";
+    const lim = parseInt(limit, 10);
+    if (lim > 0) {
+      sql += ` LIMIT $${idx++}`;
+      params.push(Math.min(lim, 200));
+    }
 
     const result = await pool.query(sql, params);
     res.json(result.rows);
