@@ -82,3 +82,8 @@ export function fechaHora(iso?: string | null): string {
     day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
 }
+
+/** Cantidad como número entero (sin decimales), con separador de miles. */
+export function formatCantidad(v: string | number): string {
+  return Math.round(Number(v) || 0).toLocaleString("es-CO");
+}

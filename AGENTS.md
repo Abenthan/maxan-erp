@@ -45,6 +45,12 @@
 - Backend: `routes/facturas.js` — CRUD completo + parseo XML
 - Frontend: `pages/Facturas.tsx` (lista con filtros, ordenación por columnas, exportar Excel), `Factura.tsx` (detalle), `NuevaFactura.tsx` (upload XML)
 - Schema: `facturacion` en PostgreSQL
+- Excepción autorizada en `Factura.tsx`: si la venta no tiene CUFE (venta sin factura) el título es "CUENTA DE COBRO" y hay botón "Imprimir" que imprime `components/CuentaCobroDocumento.tsx`. Las cantidades de los ítems se muestran como entero (`formatCantidad` de `lib/reportes.ts`).
+
+## Documentos imprimibles (REGLA)
+- **Todo documento que se imprima** usa `components/DocumentoImpresion.tsx` (props `titulo`, `numero`): encabezado estándar (logo `/logo-maxan.svg`, slogan, teléfono/web de `EMPRESA` en `lib/reportes.ts`, doble línea azul), título + N°, pie de firma. Exporta también `DatoFila` y `Seccion`.
+- El CSS de `index.css` (`@media print`) imprime solo `#reporte-imprimir` (lo pone `DocumentoImpresion`): un solo documento montado por página. Si la pantalla muestra otra vista, montar el documento dentro de `<div className="hidden print:block">` y usar `window.print()`.
+- Usos actuales: `ReporteDocumento` (helpdesk `/helpdesk/reportes/:id`), `CuentaCobroDocumento` (`/financiero/factura/:id` sin CUFE).
 
 ## Nuevos módulos backend
 - **Clientes** — `routes/terceros.js` → `GET /api/terceros` (con filtro `?q=`, `?tipo=cliente|proveedor`, `?tipo_documento=`), `GET /api/terceros/:id`, `POST /api/terceros` (crear/upsert con `es_cliente`/`es_proveedor`), `PUT /api/terceros/:id`, `DELETE /api/terceros/:id` (protegido con `authorize("terceros.gestionar")` + verifica `usuarios.gestionar` en controller — solo admins). `tipo_documento` y `numero_documento` opcionales (migración `24_terceros_documento_opcional.sql`).

@@ -9,6 +9,8 @@ import {
   formatMoneda,
   type FilaNotaCredito,
 } from "../lib/notasCredito";
+import CuentaCobroDocumento from "../components/CuentaCobroDocumento";
+import { formatCantidad } from "../lib/reportes";
 
 interface FacturaDetalle {
   id: number;
@@ -79,10 +81,21 @@ export default function Factura() {
   if (error) return <div className="p-8 text-center text-red-600">{error}</div>;
   if (!factura) return null;
 
+  // Venta sin factura electrónica (sin CUFE) → se trata como cuenta de cobro
+  const esFactura = Boolean(factura.cufe);
+
   return (
     <div className="max-w-4xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link to="/financiero/facturas" className="text-blue-600 hover:underline text-sm">&larr; Volver a facturas</Link>
+        {!esFactura && (
+          <button
+            onClick={() => window.print()}
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-blue-700"
+          >
+            Imprimir
+          </button>
+        )}
         {puedeGestionarNC && factura.cufe && (
           <Link
             to={`/financiero/notas-credito/nueva?tipo=venta&factura_id=${factura.id}`}
@@ -100,11 +113,13 @@ export default function Factura() {
             <p className="text-sm text-gray-600">NIT {factura.nit_emisor}</p>
           </div>
           <div className="text-right">
-            <p className="text-lg font-bold text-gray-900">FACTURA ELECTRÓNICA DE VENTA</p>
-            <p className="text-sm text-gray-600">No. {factura.numero_completo}</p>
-            <p className="text-xs text-gray-500">
-              CUFE: {factura.cufe ? factura.cufe.slice(0, 20) + "..." : "N/A"}
+            <p className="text-lg font-bold text-gray-900">
+              {esFactura ? "FACTURA ELECTRÓNICA DE VENTA" : "CUENTA DE COBRO"}
             </p>
+            <p className="text-sm text-gray-600">No. {factura.numero_completo}</p>
+            {esFactura && (
+              <p className="text-xs text-gray-500">CUFE: {factura.cufe.slice(0, 20)}...</p>
+            )}
           </div>
         </div>
 
@@ -156,7 +171,7 @@ export default function Factura() {
                 <td className="p-2">{item.codigo_producto || "-"}</td>
                 <td className="p-2">{item.descripcion}</td>
                 <td className="text-center p-2">{item.unidad_medida}</td>
-                <td className="text-right p-2">{item.cantidad}</td>
+                <td className="text-right p-2">{formatCantidad(item.cantidad)}</td>
                 <td className="text-right p-2">{formatCurrency(Number(item.valor_unitario))}</td>
                 <td className="text-right p-2 font-medium">{formatCurrency(Number(item.valor_linea))}</td>
               </tr>
@@ -238,6 +253,12 @@ export default function Factura() {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {!esFactura && (
+        <div className="hidden print:block">
+          <CuentaCobroDocumento data={factura} />
         </div>
       )}
     </div>
