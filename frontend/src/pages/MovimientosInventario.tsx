@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
+import { fechaDia } from "../lib/fechas";
 
 interface Producto {
   id: number;
@@ -124,7 +125,7 @@ export default function MovimientosInventario() {
                       <td className="p-2 text-right">{parseFloat(e.cantidad).toLocaleString("es-CO")}</td>
                       <td className="p-2 text-right">{parseFloat(e.cantidad_disponible || "0").toLocaleString("es-CO")}</td>
                       <td className="p-2 text-right">{formatCurrency(parseFloat(e.costo_unitario))}</td>
-                      <td className="p-2 text-gray-600">{new Date(e.fecha).toLocaleDateString("es-CO")}</td>
+                      <td className="p-2 text-gray-600">{fechaDia(e.fecha)}</td>
                     </tr>
                   ))}
                   {data.entradas.length === 0 && (

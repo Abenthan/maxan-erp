@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useApi } from "../../context/ApiContext";
 import { usePermiso } from "../../context/AuthContext";
+import { fechaDia } from "../../lib/fechas";
 
 interface Detalle {
   id: number;
@@ -210,12 +211,12 @@ export default function MantenimientoDetalle() {
         </div>
         <div className="bg-white border rounded-xl p-4">
           <span className="text-xs text-gray-400">Fecha solicitud</span>
-          <p className="font-medium text-gray-800">{new Date(m.fecha_solicitud).toLocaleDateString()}</p>
+          <p className="font-medium text-gray-800">{fechaDia(m.fecha_solicitud)}</p>
         </div>
         {m.fecha_ejecucion && (
           <div className="bg-white border rounded-xl p-4">
             <span className="text-xs text-gray-400">Fecha ejecución</span>
-            <p className="font-medium text-gray-800">{new Date(m.fecha_ejecucion).toLocaleDateString()}</p>
+            <p className="font-medium text-gray-800">{fechaDia(m.fecha_ejecucion)}</p>
           </div>
         )}
       </div>

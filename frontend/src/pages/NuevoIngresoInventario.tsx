@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import { hoyLocal } from "../lib/fechas";
 
 interface Producto {
   id: number;
@@ -37,7 +38,7 @@ export default function NuevoIngresoInventario() {
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
 
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(hoyLocal());
   const [origen, setOrigen] = useState("inicial");
   const [referencia, setReferencia] = useState("");
   const [lineas, setLineas] = useState<Linea[]>([{ producto_id: "", search_text: "", cantidad: "1", costo_unitario: "" }]);
@@ -184,7 +185,7 @@ export default function NuevoIngresoInventario() {
                 <input
                   type="date"
                   value={fecha}
-                  max={new Date().toISOString().slice(0, 10)}
+                  max={hoyLocal()}
                   onChange={(e) => setFecha(e.target.value)}
                   className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />

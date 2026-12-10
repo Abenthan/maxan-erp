@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
 import { formatMoneda } from "../lib/anticipos";
+import { hoyLocal } from "../lib/fechas";
 
 interface Cliente {
   id: number;
@@ -29,7 +30,7 @@ export default function NuevoAnticipo() {
   const [clienteNombre, setClienteNombre] = useState("");
   const [mostrarLista, setMostrarLista] = useState(false);
 
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(hoyLocal());
   const [valor, setValor] = useState("");
   const [medioId, setMedioId] = useState("");
   const [referencia, setReferencia] = useState("");

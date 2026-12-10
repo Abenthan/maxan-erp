@@ -2,6 +2,14 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
 import SelectorPeriodo, { periodoInicial, rangoDePeriodo, etiquetaPeriodo, type Periodo } from "../components/SelectorPeriodo";
+import TablaUtilidadItems, { type ItemUtilidad } from "../components/TablaUtilidadItems";
+import { fechaDia } from "../lib/fechas";
+
+type Vista = "factura" | "venta";
+const VISTAS: { id: Vista; label: string }[] = [
+  { id: "factura", label: "Por factura" },
+  { id: "venta", label: "Por venta" },
+];
 
 interface FacturaUtilidad {
   id: number;
@@ -65,6 +73,9 @@ function formatCurrency(n: number): string {
 export default function Utilidad() {
   const api = useApi();
   const [facturas, setFacturas] = useState<FacturaUtilidad[]>([]);
+  // Tabla a mostrar: una fila por factura (documento) o una fila por venta (ítem / línea)
+  const [vista, setVista] = useState<Vista>("factura");
+  const [items, setItems] = useState<ItemUtilidad[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -109,20 +120,22 @@ export default function Utilidad() {
   const [periodo, setPeriodo] = useState<Periodo>(periodoInicial);
   const [resumen, setResumen] = useState<ResumenUtilidad | null>(null);
 
-  // Carga el totalizador del periodo y la lista de facturas (periodo + búsqueda).
+  // Carga el totalizador del periodo y la lista de la vista elegida (periodo + búsqueda):
+  // por factura → una fila por documento; por venta → una fila por ítem.
   const cargarFacturas = useCallback((q: string) => {
     setBusquedaAplicada(q);
     setLoading(true);
     setError("");
     const rango = rangoDePeriodo(periodo);
-    Promise.all([
-      api.get<ResumenUtilidad>("/facturacion/utilidad/resumen", rango),
-      api.get<FacturaUtilidad[]>("/facturacion/utilidad/facturas", { ...rango, q }),
-    ])
-      .then(([r, f]) => { setResumen(r); setFacturas(f); })
+    const resumenP = api.get<ResumenUtilidad>("/facturacion/utilidad/resumen", rango);
+    const listaP = vista === "venta"
+      ? api.get<ItemUtilidad[]>("/facturacion/utilidad/items", { ...rango, q }).then((it) => { setItems(it); })
+      : api.get<FacturaUtilidad[]>("/facturacion/utilidad/facturas", { ...rango, q }).then((f) => { setFacturas(f); });
+    Promise.all([resumenP, listaP])
+      .then(([r]) => setResumen(r))
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [api, periodo]);
+  }, [api, periodo, vista]);
 
   // Al cambiar el periodo se recarga conservando la búsqueda aplicada.
   useEffect(() => {
@@ -308,17 +321,38 @@ export default function Utilidad() {
         </div>
       )}
 
-      <h2 className="text-lg font-semibold text-gray-800 mb-3">Utilidad por factura</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <h2 className="text-lg font-semibold text-gray-800">
+          {vista === "factura" ? "Utilidad por factura" : "Utilidad por venta"}
+        </h2>
+        <div className="inline-flex rounded-lg border border-gray-300 overflow-hidden" role="group" aria-label="Ver utilidad por">
+          {VISTAS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              aria-pressed={vista === v.id}
+              onClick={() => setVista(v.id)}
+              className={`px-3 py-2 text-sm border-l first:border-l-0 border-gray-300 ${
+                vista === v.id ? "bg-blue-600 text-white font-semibold" : "bg-white text-gray-700 hover:bg-gray-50"
+              }`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="bg-white rounded-xl border border-gray-200 p-4 mb-4">
         <div className="flex items-end gap-3">
           <div className="flex-1 max-w-sm">
-            <label className="block text-xs font-medium text-gray-500 mb-1">Buscar factura</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1">
+              {vista === "factura" ? "Buscar factura" : "Buscar venta"}
+            </label>
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && cargarFacturas(search)}
-              placeholder="N° de factura o cliente..."
+              placeholder={vista === "factura" ? "N° de factura o cliente..." : "N° de venta, cliente o descripción..."}
               className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -331,10 +365,16 @@ export default function Utilidad() {
         </div>
       </div>
 
-      {loading && facturas.length === 0 ? (
+      {loading && (vista === "factura" ? facturas.length === 0 : items.length === 0) ? (
         <p className="text-gray-500">Cargando...</p>
       ) : error ? (
         <p className="text-red-600">{error}</p>
+      ) : vista === "venta" ? (
+        <TablaUtilidadItems
+          items={items}
+          vacio={`No hay ventas en este periodo${busquedaAplicada ? " con esa búsqueda" : ""}`}
+          onVerVenta={seleccionarFactura}
+        />
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <div className="overflow-x-auto">
@@ -365,7 +405,7 @@ export default function Utilidad() {
                         onClick={() => seleccionarFactura(f.id)}
                       >
                         <td className="p-3 font-medium text-blue-600">{f.numero_completo}</td>
-                        <td className="p-3 text-gray-500">{f.fecha_emision?.split("T")[0]}</td>
+                        <td className="p-3 text-gray-500">{fechaDia(f.fecha_emision)}</td>
                         <td className="p-3">{f.cliente || "-"}</td>
                         <td className="p-3 text-right">
                           <div>{formatCurrency(f.total_ingresos)}</div>

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { useApi } from "../context/ApiContext";
 import { usePermiso } from "../context/AuthContext";
+import { fechaDia, hoyLocal } from "../lib/fechas";
 
 interface FacturaResumen {
   id: number;
@@ -112,7 +113,7 @@ export default function Facturas() {
   function exportarExcel() {
     const data = filtradas.map((f) => ({
       "N° Factura": f.numero_completo,
-      Fecha: new Date(f.fecha_emision).toLocaleDateString("es-CO"),
+      Fecha: fechaDia(f.fecha_emision),
       Cliente: f.receptor,
       "NIT Cliente": f.nit_receptor,
       Valor: Number(f.valor_a_pagar),
@@ -129,7 +130,7 @@ export default function Facturas() {
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Facturas");
-    XLSX.writeFile(wb, `facturas_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `facturas_${hoyLocal()}.xlsx`);
   }
 
   if (loading) return <div className="p-8 text-center text-gray-500">Cargando facturas...</div>;
@@ -238,7 +239,7 @@ export default function Facturas() {
                 <tr key={f.id} className="border-b hover:bg-gray-50">
                   <td className="p-3 font-medium">{f.numero_completo}</td>
                   <td className="p-3 text-gray-600">
-                    {new Date(f.fecha_emision).toLocaleDateString("es-CO")}
+                    {fechaDia(f.fecha_emision)}
                   </td>
                   <td className="p-3">
                     <div className="font-medium">{f.receptor}</div>

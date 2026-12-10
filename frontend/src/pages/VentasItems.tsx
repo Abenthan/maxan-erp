@@ -4,6 +4,7 @@ import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
 import SelectorPeriodo, { periodoInicial, rangoDePeriodo, type Periodo } from "../components/SelectorPeriodo";
 import { usePermiso } from "../context/AuthContext";
+import { fechaDia } from "../lib/fechas";
 
 interface Product {
   id: number;
@@ -230,7 +231,7 @@ export default function VentasItems() {
                   const prod = productos.find((p) => p.id === it.producto_id);
                   return (
                     <tr key={it.id} className="border-b hover:bg-gray-50">
-                      <td className="p-3 text-gray-600">{new Date(it.fecha_emision).toLocaleDateString("es-CO")}</td>
+                      <td className="p-3 text-gray-600">{fechaDia(it.fecha_emision)}</td>
                       <td className="p-3 font-medium">{it.numero_completo}</td>
                       <td className="p-3 text-gray-600">{it.numero_linea}</td>
                       <td className="p-3 max-w-[200px] truncate" title={it.descripcion}>{it.descripcion}</td>

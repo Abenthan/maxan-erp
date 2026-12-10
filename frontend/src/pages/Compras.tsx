@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
+import { fechaDia } from "../lib/fechas";
 
 interface FacturaCompra {
   id: number;
@@ -180,7 +181,7 @@ export default function Compras() {
             {sorted.map((c) => (
               <tr key={c.id} className="border-b hover:bg-gray-50 cursor-pointer" onClick={() => navigate(`/financiero/compra/${c.id}`)}>
                 <td className="p-3 font-medium">{c.numero_completo}</td>
-                <td className="p-3 text-gray-600">{new Date(c.fecha_emision).toLocaleDateString("es-CO")}</td>
+                <td className="p-3 text-gray-600">{fechaDia(c.fecha_emision)}</td>
                 <td className="p-3">
                   <div className="font-medium">{c.proveedor}</div>
                   <div className="text-xs text-gray-500">{c.nit_proveedor}</div>

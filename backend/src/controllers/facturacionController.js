@@ -109,6 +109,53 @@ async function utilidadFacturas(req, res) {
   }
 }
 
+// Utilidad por venta: una fila por ítem (línea) de las ventas válidas del periodo.
+// q busca en N° de venta, cliente o descripción del ítem.
+async function utilidadItems(req, res) {
+  const pool = getPool(req);
+  const { q, desde, hasta } = req.query;
+  try {
+    const params = [q || ""];
+    const periodo = filtroPeriodo(desde, hasta, params);
+    const result = await pool.query(
+      `SELECT
+        fi.id AS venta_item_id,
+        v.id AS venta_id,
+        v.numero_completo,
+        v.fecha_emision::text,
+        (v.cufe IS NOT NULL) AS es_factura,
+        t.razon_social AS cliente,
+        fi.numero_linea,
+        ui.descripcion,
+        p.codigo AS codigo_producto,
+        fi.cantidad::numeric AS cantidad,
+        ui.valor_linea::numeric AS ingreso,
+        COALESCE(ui.valor_notas_credito, 0)::numeric AS notas_credito,
+        COALESCE(ui.valor_retencion_fuente, 0)::numeric AS retencion,
+        COALESCE(ui.costo_inventario, 0)::numeric AS costo_inventario,
+        COALESCE(ui.costo_directo, 0)::numeric AS costo_directo,
+        COALESCE(ui.utilidad, 0)::numeric AS utilidad
+      FROM facturacion.ventas_items fi
+      JOIN facturacion.ventas v ON v.id = fi.venta_id
+      JOIN facturacion.vw_utilidad_items ui ON ui.venta_item_id = fi.id
+      LEFT JOIN generales.terceros t ON t.id = v.receptor_id
+      LEFT JOIN inventario.productos p ON p.id = fi.producto_id
+      WHERE v.estado NOT IN ('anulada', 'rechazada')
+        AND ($1 = '' OR v.numero_completo ILIKE '%' || $1 || '%'
+             OR t.razon_social ILIKE '%' || $1 || '%'
+             OR ui.descripcion ILIKE '%' || $1 || '%')
+        ${periodo}
+      ORDER BY v.fecha_emision DESC, v.id DESC, fi.numero_linea
+      LIMIT 3000`,
+      params
+    );
+    res.json(result.rows);
+  } catch (error) {
+    console.error("Error al consultar utilidad por venta:", error.message);
+    res.status(500).json({ error: error.message });
+  }
+}
+
 // Totalizador de utilidad de un periodo: todas las facturas válidas, sin búsqueda ni límite.
 async function utilidadResumen(req, res) {
   const pool = getPool(req);
@@ -155,4 +202,4 @@ async function utilidadResumen(req, res) {
   }
 }
 
-module.exports = { utilidad, utilidadProductos, utilidadFacturas, utilidadResumen };
+module.exports = { utilidad, utilidadProductos, utilidadFacturas, utilidadItems, utilidadResumen };

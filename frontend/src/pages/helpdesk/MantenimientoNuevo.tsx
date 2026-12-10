@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useApi } from "../../context/ApiContext";
 import { useHelpdesk } from "../../context/HelpdeskContext";
+import { hoyLocal } from "../../lib/fechas";
 
 interface Recurso { id: number; nombre: string; serial: string; tipo: string; }
 interface Categoria { id: number; nombre: string; color: string; }
@@ -27,7 +28,7 @@ export default function MantenimientoNuevo() {
     descripcion: "",
     prioridad: "Media",
     estado: "Pendiente",
-    fecha_solicitud: new Date().toISOString().slice(0, 10),
+    fecha_solicitud: hoyLocal(),
     costo_mano_obra: "0",
     costo_repuestos: "0",
     observaciones: "",

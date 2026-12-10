@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import { fechaDia, hoyLocal } from "../lib/fechas";
 
 interface Producto {
   id: number;
@@ -49,7 +50,7 @@ export default function NuevoGasto() {
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [error, setError] = useState("");
 
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(hoyLocal());
   const [desc, setDesc] = useState("");
   const [vrUnit, setVrUnit] = useState("");
   const [cant, setCant] = useState("1");
@@ -421,7 +422,7 @@ export default function NuevoGasto() {
                 >
                   <option value="">-- Ninguna --</option>
                   {ventas.map((v) => (
-                    <option key={v.id} value={v.id}>{v.numero_completo} — {v.receptor} ({new Date(v.fecha_emision).toLocaleDateString("es-CO")})</option>
+                    <option key={v.id} value={v.id}>{v.numero_completo} — {v.receptor} ({fechaDia(v.fecha_emision)})</option>
                   ))}
                 </select>
               </div>

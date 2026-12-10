@@ -11,6 +11,7 @@ import {
 } from "../lib/notasCredito";
 import CuentaCobroDocumento from "../components/CuentaCobroDocumento";
 import { formatCantidad } from "../lib/reportes";
+import { fechaDia } from "../lib/fechas";
 
 interface FacturaDetalle {
   id: number;
@@ -124,9 +125,9 @@ export default function Factura() {
         </div>
 
         <div className="text-sm mb-6">
-          <p><span className="font-semibold">Fecha de emisión:</span> {new Date(factura.fecha_emision).toLocaleDateString("es-CO")}</p>
+          <p><span className="font-semibold">Fecha de emisión:</span> {fechaDia(factura.fecha_emision)}</p>
           {factura.fecha_vencimiento && (
-            <p><span className="font-semibold">Fecha de vencimiento:</span> {new Date(factura.fecha_vencimiento).toLocaleDateString("es-CO")}</p>
+            <p><span className="font-semibold">Fecha de vencimiento:</span> {fechaDia(factura.fecha_vencimiento)}</p>
           )}
           {factura.observaciones && (
             <p><span className="font-semibold">Observaciones:</span> {factura.observaciones}</p>

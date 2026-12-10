@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { fechaCorta, formatCantidad } from "../lib/reportes";
+import { formatCantidad } from "../lib/reportes";
 import { pesosALetras } from "../lib/numeroALetras";
 import DocumentoImpresion from "./DocumentoImpresion";
+import { fechaDia } from "../lib/fechas";
 
 export interface CuentaCobroData {
   numero_completo: string;
@@ -159,9 +160,9 @@ export default function CuentaCobroDocumento({ data }: { data: CuentaCobroData }
         </Recuadro>
         <Recuadro titulo="Documento">
           <Linea label="Número" valor={data.numero_completo} />
-          <Linea label="Fecha de emisión" valor={fechaCorta(data.fecha_emision)} />
+          <Linea label="Fecha de emisión" valor={fechaDia(data.fecha_emision)} />
           {data.fecha_vencimiento && (
-            <Linea label="Fecha de vencimiento" valor={fechaCorta(data.fecha_vencimiento)} />
+            <Linea label="Fecha de vencimiento" valor={fechaDia(data.fecha_vencimiento)} />
           )}
           <Linea label="Forma de pago" valor={formaPago} />
           <Linea label="Moneda" valor="COP" />

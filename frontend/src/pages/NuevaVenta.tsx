@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import { hoyLocal } from "../lib/fechas";
 
 interface Product {
   id: number;
@@ -53,7 +54,7 @@ export default function NuevaVenta() {
   const [mostrarSugerencias, setMostrarSugerencias] = useState(false);
   const [buscando, setBuscando] = useState(false);
   const [observaciones, setObservaciones] = useState("");
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(hoyLocal());
   const [productos, setProductos] = useState<Product[]>([]);
   const [cargandoDatos, setCargandoDatos] = useState(!!id);
   // Forma de pago: "contado" registra el pago automáticamente (entra a Ingresos);

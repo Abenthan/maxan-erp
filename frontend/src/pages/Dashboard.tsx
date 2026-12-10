@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
 import GraficoMensual, { type PuntoMensual } from "../components/GraficoMensual";
+import { fechaDia } from "../lib/fechas";
 
 interface DashboardData {
   resumen: {
@@ -40,7 +41,7 @@ function formatCurrency(n: number): string {
 }
 
 function formatDate(d: string): string {
-  return new Date(d).toLocaleDateString("es-CO");
+  return fechaDia(d);
 }
 
 function mesesOptions(): string[] {

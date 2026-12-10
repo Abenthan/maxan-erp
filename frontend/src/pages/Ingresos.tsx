@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
 import SelectorPeriodo, { periodoInicial, rangoDePeriodo, etiquetaPeriodo, type Periodo } from "../components/SelectorPeriodo";
+import { fechaDia } from "../lib/fechas";
 
 /**
  * Ingresos = dinero recibido de clientes (pagos de cartera y anticipos, sin anulados),
@@ -207,7 +208,7 @@ export default function Ingresos() {
               ) : (
                 filtrados.map((i) => (
                   <tr key={i.id} className="border-b hover:bg-gray-50">
-                    <td className="p-3 text-gray-600 whitespace-nowrap">{new Date(i.fecha_pago + "T00:00:00").toLocaleDateString("es-CO")}</td>
+                    <td className="p-3 text-gray-600 whitespace-nowrap">{fechaDia(i.fecha_pago)}</td>
                     <td className="p-3">
                       <div className="font-medium">{i.cliente}</div>
                       {i.nit_cliente && <div className="text-xs text-gray-400">{i.nit_cliente}</div>}

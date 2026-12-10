@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
+import { fechaDia } from "../lib/fechas";
 
 interface RetencionItem {
   venta_id: number;
@@ -20,7 +21,7 @@ function formatCurrency(n: number): string {
 
 function formatDate(d: string): string {
   if (!d) return "-";
-  return new Date(d).toLocaleDateString("es-CO");
+  return fechaDia(d);
 }
 
 const estadoBadge: Record<string, string> = {

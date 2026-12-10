@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import { fechaDia } from "../lib/fechas";
 
 interface Gasto {
   id: number;
@@ -219,7 +220,7 @@ export default function GastosPorVentaItem() {
               <tbody>
                 {vinculados.map((g) => (
                   <tr key={g.id} className="border-b hover:bg-gray-50 cursor-pointer" onClick={() => abrirEdicion(g)}>
-                    <td className="p-3 text-gray-600">{new Date(g.fecha).toLocaleDateString("es-CO")}</td>
+                    <td className="p-3 text-gray-600">{fechaDia(g.fecha)}</td>
                     <td className="p-3 font-medium">{g.descripcion}</td>
                     <td className="p-3">
                       <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${clasifBadge[g.clasificacion] || "bg-gray-100 text-gray-800"}`}>
@@ -314,7 +315,7 @@ export default function GastosPorVentaItem() {
               <tbody>
                 {libresFiltrados.map((g) => (
                   <tr key={g.id} className="border-b hover:bg-gray-50 cursor-pointer" onClick={() => abrirEdicion(g)}>
-                    <td className="p-3 text-gray-600">{new Date(g.fecha).toLocaleDateString("es-CO")}</td>
+                    <td className="p-3 text-gray-600">{fechaDia(g.fecha)}</td>
                     <td className="p-3 font-medium">{g.descripcion}</td>
                     <td className="p-3">
                       <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${clasifBadge[g.clasificacion] || "bg-gray-100 text-gray-800"}`}>

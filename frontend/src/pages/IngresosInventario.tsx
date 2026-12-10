@@ -4,6 +4,7 @@ import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 import * as XLSX from "xlsx";
+import { fechaDia } from "../lib/fechas";
 
 interface IngresoInventario {
   id: number;
@@ -82,7 +83,7 @@ export default function IngresosInventario() {
 
   function exportarExcel() {
     const data = filtrados.map((i) => ({
-      Fecha: i.fecha,
+      Fecha: fechaDia(i.fecha),
       Origen: ORIGEN_LABEL[i.origen] || i.origen,
       Producto: i.producto_nombre,
       Código: i.producto_codigo,
@@ -198,7 +199,7 @@ export default function IngresosInventario() {
                 {filtrados.map((i) => (
                   <tr key={i.id} className="border-b hover:bg-gray-50">
                     <td className="p-3 text-gray-600 whitespace-nowrap">
-                      {new Date(i.fecha).toLocaleDateString("es-CO")}
+                      {fechaDia(i.fecha)}
                     </td>
                     <td className="p-3">
                       <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${ORIGEN_COLOR[i.origen] || ORIGEN_COLOR.otro}`}>

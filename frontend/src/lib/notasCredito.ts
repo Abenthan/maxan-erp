@@ -1,3 +1,4 @@
+import { fechaDia } from "./fechas";
 export type TipoNotaCredito = "compra" | "venta";
 export type EstadoNotaCredito = "aplicada" | "sin_aplicar" | "anulada";
 
@@ -105,7 +106,7 @@ export function formatMoneda(valor: string | number): string {
 
 export function formatFecha(valor: string): string {
   if (!valor) return "-";
-  return new Date(valor).toLocaleDateString("es-CO");
+  return fechaDia(valor);
 }
 
 export function etiquetaEstado(estado: EstadoNotaCredito): string {

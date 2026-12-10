@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
+import { fechaDia, hoyLocal } from "../lib/fechas";
 import SelectorPeriodo, { periodoInicial, rangoDePeriodo, type Periodo } from "../components/SelectorPeriodo";
 import { usePermiso } from "../context/AuthContext";
 
@@ -85,7 +86,7 @@ export default function Gestos() {
   const [clasif, setClasif] = useState("Administrativo");
   const [cant, setCant] = useState("1");
   const [vrUnit, setVrUnit] = useState("");
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(hoyLocal());
   const [productoId, setProductoId] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [sortKey, setSortKey] = useState<keyof Gasto>("fecha");
@@ -131,7 +132,7 @@ export default function Gestos() {
     setClasif("Administrativo");
     setCant("1");
     setVrUnit("");
-    setFecha(new Date().toISOString().slice(0, 10));
+    setFecha(hoyLocal());
     setProductoId("");
   }
 
@@ -367,7 +368,7 @@ export default function Gestos() {
                       className={`border-b hover:bg-gray-50 ${editId === g.id ? "bg-blue-50" : ""}`}
                     >
                       <td className="p-3 text-gray-500 font-mono text-xs">{g.id}</td>
-                      <td className="p-3 text-gray-600">{new Date(g.fecha).toLocaleDateString("es-CO")}</td>
+                      <td className="p-3 text-gray-600">{fechaDia(g.fecha)}</td>
                       <td className="p-3 font-medium">{g.descripcion}</td>
                       <td className="p-3">
                         {g.producto_id ? (
@@ -932,7 +933,7 @@ function VentaGastoModal({ gasto, productoNombre, api, onClose, onCambio }: {
     }
   }
 
-  const fecha = (d: string) => (d ? new Date(d).toLocaleDateString("es-CO") : "");
+  const fecha = fechaDia;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => !guardando && onClose()}>

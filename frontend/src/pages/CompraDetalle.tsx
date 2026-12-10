@@ -9,6 +9,7 @@ import {
   formatMoneda,
   type FilaNotaCredito,
 } from "../lib/notasCredito";
+import { fechaDia } from "../lib/fechas";
 
 interface Linea {
   id: number;
@@ -113,7 +114,7 @@ export default function CompraDetalle() {
           </div>
           <div>
             <span className="text-gray-500">Fecha emisión</span>
-            <p className="font-medium">{new Date(data.fecha_emision).toLocaleDateString("es-CO")}</p>
+            <p className="font-medium">{fechaDia(data.fecha_emision)}</p>
           </div>
           <div>
             <span className="text-gray-500">Moneda</span>

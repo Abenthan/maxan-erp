@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
+import { fechaDia, hoyLocal } from "../lib/fechas";
 
 interface ClienteDeuda {
   id: number;
@@ -31,7 +32,7 @@ function formatCurrency(n: number): string {
 
 function formatDate(d: string): string {
   if (!d) return "-";
-  return new Date(d + "T00:00:00").toLocaleDateString("es-CO");
+  return fechaDia(d);
 }
 
 export default function NuevoPago() {
@@ -50,7 +51,7 @@ export default function NuevoPago() {
   const [facturas, setFacturas] = useState<FacturaPendiente[]>([]);
   const [cargandoFacturas, setCargandoFacturas] = useState(false);
 
-  const [fechaPago, setFechaPago] = useState(new Date().toISOString().slice(0, 10));
+  const [fechaPago, setFechaPago] = useState(hoyLocal());
   const [medioPagoId, setMedioPagoId] = useState("");
   const [referencia, setReferencia] = useState("");
   const [observaciones, setObservaciones] = useState("");

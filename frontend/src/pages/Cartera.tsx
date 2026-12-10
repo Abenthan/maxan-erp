@@ -3,6 +3,7 @@ import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
 import { usePermiso } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
+import { fechaDia, hoyLocal } from "../lib/fechas";
 
 interface CarteraItem {
   venta_id: number;
@@ -34,7 +35,7 @@ function formatCurrency(n: number): string {
 
 function formatDate(d: string): string {
   if (!d) return "-";
-  return new Date(d).toLocaleDateString("es-CO");
+  return fechaDia(d);
 }
 
 const estadoBadge: Record<string, string> = {
@@ -105,7 +106,7 @@ export default function Cartera() {
   const [modalClienteNombre, setModalClienteNombre] = useState("");
   const [facturasCliente, setFacturasCliente] = useState<any[]>([]);
   const [cargandoFacturas, setCargandoFacturas] = useState(false);
-  const [pagoFecha, setPagoFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [pagoFecha, setPagoFecha] = useState(hoyLocal());
   const [pagoMedio, setPagoMedio] = useState("");
   const mediosPermitidos = useMemo(() => ["Efectivo", "Transferencia Bancaria"], []);
   const [pagoReferencia, setPagoReferencia] = useState("");
@@ -144,7 +145,7 @@ export default function Cartera() {
   function abrirModal(clienteId: number, clienteNombre: string) {
     setModalClienteId(clienteId);
     setModalClienteNombre(clienteNombre);
-    setPagoFecha(new Date().toISOString().slice(0, 10));
+    setPagoFecha(hoyLocal());
     const defaultMedio = mediosPago.find((m) => m.nombre === "Transferencia Bancaria");
     setPagoMedio(defaultMedio ? String(defaultMedio.id) : "");
     setPagoReferencia("");

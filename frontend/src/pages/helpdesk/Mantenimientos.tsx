@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useApi } from "../../context/ApiContext";
 import { usePermiso } from "../../context/AuthContext";
 import { useHelpdesk } from "../../context/HelpdeskContext";
+import { fechaDia } from "../../lib/fechas";
 
 interface Mantenimiento {
   id: number;
@@ -129,7 +130,7 @@ export default function Mantenimientos() {
                   </td>
                   <td className="p-3 text-gray-600">{m.tecnico_nombre || "-"}</td>
                   <td className="p-3 text-gray-600 font-mono">${Number(m.costo_total || 0).toLocaleString()}</td>
-                  <td className="p-3 text-xs text-gray-400">{new Date(m.fecha_solicitud).toLocaleDateString()}</td>
+                  <td className="p-3 text-xs text-gray-400">{fechaDia(m.fecha_solicitud)}</td>
                   <td className="p-3 text-right">
                     <span className="text-amber-500">→</span>
                   </td>
