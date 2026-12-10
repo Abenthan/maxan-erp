@@ -345,10 +345,15 @@ export default function NuevaVenta() {
       };
 
       const result = editandoId
-        ? await api.put<{ success: boolean; venta_id: number; total: number; items: { id: number; producto_id: number; cantidad: number }[] }>(`/ventas/${editandoId}`, body)
+        ? await api.put<{ success: boolean; venta_id: number; total: number; items: { id: number; producto_id: number; cantidad: number }[]; errores_inventario?: string[] }>(`/ventas/${editandoId}`, body)
         : await api.post<{ success: boolean; venta_id: number; numero: string; total: number; items: { id: number; producto_id: number; cantidad: number }[] }>("/ventas", body);
 
       const erroresConsumo: string[] = [];
+      // Al editar, el backend devuelve al inventario lo consumido y vuelve a consumir (FIFO)
+      // en la misma transacción; aquí solo se muestran sus advertencias de stock.
+      if (editandoId && "errores_inventario" in result && result.errores_inventario) {
+        erroresConsumo.push(...result.errores_inventario);
+      }
       if (!editandoId) {
         const itemsInventariables = (result.items || []).filter(
           (it) => lineas.find((l) => l.producto_id === it.producto_id)?.inventariable

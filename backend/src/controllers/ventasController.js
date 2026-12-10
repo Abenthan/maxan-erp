@@ -1,3 +1,4 @@
+const { consumirFIFO, revertirConsumos } = require("../services/inventarioFifo");
 function getPool(req) {
   return req.app.locals.pool;
 }
@@ -451,6 +452,27 @@ async function update(req, res) {
       [fecha_emision, subtotal, valorFinal, receptorId, observaciones || null, moneda || "COP", id]
     );
 
+    // Antes de borrar los ítems: devolver al inventario lo que consumían (las salidas se
+    // borran en cascada pero sin restaurar cantidad_disponible) y soltar los vínculos de
+    // gastos/casos/mantenimientos (FK sin cascada), recordando a qué línea pertenecían.
+    const viejos = await client.query(
+      `SELECT id, numero_linea FROM facturacion.ventas_items WHERE venta_id = $1`,
+      [id]
+    );
+    const idsViejos = viejos.rows.map((r) => r.id);
+    await revertirConsumos(client, idsViejos);
+    const vinculos = {};
+    for (const tabla of ["gastos.gastos", "helpdesk.casos", "helpdesk.mantenimientos"]) {
+      const r = await client.query(
+        `UPDATE ${tabla} t SET venta_item_id = NULL
+         FROM facturacion.ventas_items vi
+         WHERE t.venta_item_id = vi.id AND vi.venta_id = $1
+         RETURNING t.id, vi.numero_linea`,
+        [id]
+      );
+      vinculos[tabla] = r.rows;
+    }
+
     await client.query(`DELETE FROM facturacion.ventas_items WHERE venta_id = $1`, [id]);
 
     let linea = 1;
@@ -462,7 +484,7 @@ async function update(req, res) {
            (venta_id, numero_linea, descripcion, codigo_producto,
             cantidad, unidad_medida, valor_unitario, valor_linea, producto_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-         RETURNING id, producto_id, cantidad`,
+         RETURNING id, numero_linea, producto_id, cantidad`,
         [
           id,
           linea++,
@@ -478,6 +500,48 @@ async function update(req, res) {
       itemsCreados.push(itemResult.rows[0]);
     }
 
+    // Volver a vincular gastos/casos/mantenimientos a la línea con el mismo número
+    // (si la línea ya no existe, el vínculo queda libre).
+    const porLinea = new Map(itemsCreados.map((it) => [it.numero_linea, it.id]));
+    const vinculosLiberados = [];
+    for (const [tabla, filas] of Object.entries(vinculos)) {
+      for (const f of filas) {
+        const nuevoId = porLinea.get(f.numero_linea);
+        if (nuevoId) {
+          await client.query(`UPDATE ${tabla} SET venta_item_id = $1 WHERE id = $2`, [nuevoId, f.id]);
+        } else {
+          vinculosLiberados.push({ tabla, id: f.id, numero_linea: f.numero_linea });
+        }
+      }
+    }
+
+    // Consumir inventario (FIFO) de las líneas con producto inventariable. Igual que al crear:
+    // si una línea no tiene stock suficiente la venta se guarda igual y se avisa (savepoint).
+    const inventariables = await client.query(
+      `SELECT id FROM inventario.productos WHERE inventariable AND id = ANY($1::int[])`,
+      [itemsCreados.map((it) => it.producto_id).filter(Boolean)]
+    );
+    const idsInventariables = new Set(inventariables.rows.map((r) => r.id));
+    const erroresInventario = [];
+    for (const it of itemsCreados) {
+      if (it.producto_id && idsInventariables.has(it.producto_id)) {
+        await client.query("SAVEPOINT consumo_linea");
+        try {
+          await consumirFIFO(client, {
+            factura_item_id: it.id,
+            producto_id: it.producto_id,
+            cantidad: it.cantidad,
+            etiqueta: `Línea ${it.numero_linea}`,
+          });
+          await client.query("RELEASE SAVEPOINT consumo_linea");
+        } catch (e) {
+          if (!e.statusCode) throw e;
+          await client.query("ROLLBACK TO SAVEPOINT consumo_linea");
+          erroresInventario.push(e.message);
+        }
+      }
+    }
+
     await sincronizarPagoContado(client, Number(id), formaPago, medioPagoId);
     await client.query("COMMIT");
 
@@ -486,6 +550,8 @@ async function update(req, res) {
       venta_id: Number(id),
       total: total || subtotal,
       items: itemsCreados,
+      errores_inventario: erroresInventario,
+      vinculos_liberados: vinculosLiberados,
     });
   } catch (error) {
     await client.query("ROLLBACK");
@@ -555,6 +621,13 @@ async function remove(req, res) {
       `DELETE FROM cartera.pago_aplicaciones WHERE venta_id = $1`,
       [id]
     );
+    // Devolver al inventario lo que consumían los ítems (la cascada borra las salidas
+    // pero no restaura cantidad_disponible).
+    const itemsVenta = await client.query(
+      `SELECT id FROM facturacion.ventas_items WHERE venta_id = $1`,
+      [id]
+    );
+    await revertirConsumos(client, itemsVenta.rows.map((r) => r.id));
     await client.query(
       `DELETE FROM facturacion.ventas_items WHERE venta_id = $1`,
       [id]

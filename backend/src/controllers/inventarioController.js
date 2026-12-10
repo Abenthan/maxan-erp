@@ -1,3 +1,4 @@
+const { consumirFIFO, StockInsuficienteError } = require("../services/inventarioFifo");
 function getPool(req) {
   return req.app.locals.pool;
 }
@@ -73,73 +74,11 @@ async function consumir(req, res) {
   try {
     await client.query("BEGIN");
 
-    const lotesResult = await client.query(
-      `SELECT id, cantidad_disponible, costo_unitario
-       FROM inventario.entradas
-       WHERE producto_id = $1 AND cantidad_disponible > 0
-       ORDER BY fecha ASC, id ASC
-       FOR UPDATE`,
-      [producto_id]
-    );
-
-    const lotes = lotesResult.rows;
-    const totalDisponible = lotes.reduce((sum, l) => sum + parseFloat(l.cantidad_disponible), 0);
-
-    if (totalDisponible < cantidad) {
-      await client.query("ROLLBACK");
-      return res.status(400).json({
-        error: `Stock insuficiente. Disponible: ${totalDisponible}, solicitado: ${cantidad}`,
-      });
-    }
-
-    let pendiente = cantidad;
-    const detalleConsumido = [];
-
-    for (const lote of lotes) {
-      if (pendiente <= 0) break;
-
-      const loteDisp = parseFloat(lote.cantidad_disponible);
-      const aConsumir = Math.min(loteDisp, pendiente);
-
-      await client.query(
-        `UPDATE inventario.entradas
-         SET cantidad_disponible = cantidad_disponible - $1
-         WHERE id = $2`,
-        [aConsumir, lote.id]
-      );
-
-      detalleConsumido.push({
-        entrada_id: lote.id,
-        cantidad_consumida: aConsumir,
-        costo_unitario: parseFloat(lote.costo_unitario),
-      });
-
-      pendiente -= aConsumir;
-    }
-
-    const costoTotal = detalleConsumido.reduce(
-      (sum, d) => sum + d.cantidad_consumida * d.costo_unitario,
-      0
-    );
-
-    const salidaResult = await client.query(
-      `INSERT INTO inventario.salidas
-         (factura_item_id, producto_id, cantidad, costo_total)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id`,
-      [factura_item_id, producto_id, cantidad, costoTotal]
-    );
-
-    const salidaId = salidaResult.rows[0].id;
-
-    for (const detalle of detalleConsumido) {
-      await client.query(
-        `INSERT INTO inventario.salida_detalle
-           (salida_id, entrada_id, cantidad_consumida, costo_unitario)
-         VALUES ($1, $2, $3, $4)`,
-        [salidaId, detalle.entrada_id, detalle.cantidad_consumida, detalle.costo_unitario]
-      );
-    }
+    const { salidaId, costoTotal, detalle: detalleConsumido } = await consumirFIFO(client, {
+      factura_item_id,
+      producto_id,
+      cantidad,
+    });
 
     await client.query("COMMIT");
 
@@ -157,6 +96,9 @@ async function consumir(req, res) {
     });
   } catch (error) {
     await client.query("ROLLBACK");
+    if (error instanceof StockInsuficienteError) {
+      return res.status(400).json({ error: error.message });
+    }
     if (error.code === "23503") {
       const detail = error.detail || "";
       if (detail.includes("factura_item_id")) {
