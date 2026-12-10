@@ -51,11 +51,12 @@ function Flecha({ activa, dir }: { activa: boolean; dir: "asc" | "desc" }) {
 export default function TablaUtilidadItems({
   items,
   vacio,
-  onVerVenta,
+  onSeleccionar,
 }: {
   items: ItemUtilidad[];
   vacio: string;
-  onVerVenta: (ventaId: number) => void;
+  /** Clic en una fila: abre el detalle del ítem (gastos e inventario que componen su costo) */
+  onSeleccionar: (ventaItemId: number) => void;
 }) {
   const [col, setCol] = useState<ColItem>("fecha_emision");
   const [dir, setDir] = useState<"asc" | "desc">("desc");
@@ -125,8 +126,8 @@ export default function TablaUtilidadItems({
                   <tr
                     key={it.venta_item_id}
                     className="border-b hover:bg-blue-50 cursor-pointer"
-                    onClick={() => onVerVenta(it.venta_id)}
-                    title="Ver utilidad de la venta completa"
+                    onClick={() => onSeleccionar(it.venta_item_id)}
+                    title="Ver gastos relacionados con esta venta"
                   >
                     <td className="p-3 font-medium text-blue-600 whitespace-nowrap">{it.numero_completo}</td>
                     <td className="p-3 text-gray-500 whitespace-nowrap">{fechaDia(it.fecha_emision)}</td>

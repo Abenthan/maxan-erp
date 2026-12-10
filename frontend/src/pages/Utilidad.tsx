@@ -3,6 +3,7 @@ import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
 import SelectorPeriodo, { periodoInicial, rangoDePeriodo, etiquetaPeriodo, type Periodo } from "../components/SelectorPeriodo";
 import TablaUtilidadItems, { type ItemUtilidad } from "../components/TablaUtilidadItems";
+import DetalleUtilidadItem from "../components/DetalleUtilidadItem";
 import { fechaDia } from "../lib/fechas";
 
 type Vista = "factura" | "venta";
@@ -76,6 +77,8 @@ export default function Utilidad() {
   // Tabla a mostrar: una fila por factura (documento) o una fila por venta (ítem / línea)
   const [vista, setVista] = useState<Vista>("factura");
   const [items, setItems] = useState<ItemUtilidad[]>([]);
+  // Ítem abierto desde "Por venta" (detalle con sus gastos e inventario)
+  const [itemSeleccionado, setItemSeleccionado] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -158,6 +161,16 @@ export default function Utilidad() {
     setSelectedId(null);
     setFacturaData(null);
   };
+
+  if (itemSeleccionado) {
+    return (
+      <DetalleUtilidadItem
+        itemId={itemSeleccionado}
+        onVolver={() => setItemSeleccionado(null)}
+        onVerVenta={(ventaId) => { setItemSeleccionado(null); seleccionarFactura(ventaId); }}
+      />
+    );
+  }
 
   if (selectedId) {
     if (facturaLoading) {
@@ -373,7 +386,7 @@ export default function Utilidad() {
         <TablaUtilidadItems
           items={items}
           vacio={`No hay ventas en este periodo${busquedaAplicada ? " con esa búsqueda" : ""}`}
-          onVerVenta={seleccionarFactura}
+          onSeleccionar={setItemSeleccionado}
         />
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">

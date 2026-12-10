@@ -156,6 +156,73 @@ async function utilidadItems(req, res) {
   }
 }
 
+// Detalle de utilidad de un ítem de venta: datos de la línea + costos que la explican:
+// - gastos: gastos vinculados directamente a la línea (costo directo)
+// - inventario: consumo FIFO de inventario (costo de inventario), con la entrada y el gasto/compra de origen
+async function utilidadItem(req, res) {
+  const pool = getPool(req);
+  const { id } = req.params;
+  try {
+    const itemResult = await pool.query(
+      `SELECT fi.id AS venta_item_id, v.id AS venta_id, v.numero_completo, v.fecha_emision::text,
+              (v.cufe IS NOT NULL) AS es_factura, t.razon_social AS cliente, fi.numero_linea,
+              ui.descripcion, p.codigo AS codigo_producto, p.nombre AS nombre_producto,
+              fi.cantidad::numeric AS cantidad, fi.valor_unitario::numeric AS valor_unitario,
+              ui.valor_linea_bruto::numeric AS ingreso_bruto,
+              ui.valor_linea::numeric AS ingreso,
+              COALESCE(ui.valor_notas_credito, 0)::numeric AS notas_credito,
+              COALESCE(ui.valor_retencion_fuente, 0)::numeric AS retencion,
+              COALESCE(ui.costo_inventario, 0)::numeric AS costo_inventario,
+              COALESCE(ui.costo_directo, 0)::numeric AS costo_directo,
+              COALESCE(ui.utilidad, 0)::numeric AS utilidad
+       FROM facturacion.ventas_items fi
+       JOIN facturacion.ventas v ON v.id = fi.venta_id
+       JOIN facturacion.vw_utilidad_items ui ON ui.venta_item_id = fi.id
+       LEFT JOIN generales.terceros t ON t.id = v.receptor_id
+       LEFT JOIN inventario.productos p ON p.id = fi.producto_id
+       WHERE fi.id = $1`,
+      [id]
+    );
+    if (itemResult.rows.length === 0) {
+      return res.status(404).json({ error: "Ítem de venta no encontrado" });
+    }
+
+    const gastosResult = await pool.query(
+      `SELECT g.id, g.fecha::text, g.descripcion, g.clasificacion, pr.razon_social AS proveedor,
+              g.cantidad::numeric AS cantidad, g.valor_unitario::numeric AS valor_unitario,
+              g.valor_total::numeric AS valor_total
+       FROM gastos.gastos g
+       LEFT JOIN generales.terceros pr ON pr.id = g.proveedor_id
+       WHERE g.venta_item_id = $1
+       ORDER BY g.fecha, g.id`,
+      [id]
+    );
+
+    const inventarioResult = await pool.query(
+      `SELECT sd.id, s.id AS salida_id, s.created_at AS fecha_salida,
+              p.codigo AS codigo_producto, p.nombre AS producto,
+              sd.cantidad_consumida::numeric AS cantidad, sd.costo_unitario::numeric AS costo_unitario,
+              ROUND(sd.cantidad_consumida * sd.costo_unitario, 2)::numeric AS costo,
+              e.id AS entrada_id, e.fecha::text AS fecha_entrada, e.origen, e.referencia,
+              g.id AS gasto_id, g.descripcion AS gasto_descripcion, pr.razon_social AS proveedor
+       FROM inventario.salidas s
+       JOIN inventario.salida_detalle sd ON sd.salida_id = s.id
+       JOIN inventario.entradas e ON e.id = sd.entrada_id
+       LEFT JOIN inventario.productos p ON p.id = s.producto_id
+       LEFT JOIN gastos.gastos g ON g.id = e.gasto_id
+       LEFT JOIN generales.terceros pr ON pr.id = g.proveedor_id
+       WHERE s.factura_item_id = $1
+       ORDER BY s.id, sd.id`,
+      [id]
+    );
+
+    res.json({ item: itemResult.rows[0], gastos: gastosResult.rows, inventario: inventarioResult.rows });
+  } catch (error) {
+    console.error("Error al consultar utilidad del ítem:", error.message);
+    res.status(500).json({ error: error.message });
+  }
+}
+
 // Totalizador de utilidad de un periodo: todas las facturas válidas, sin búsqueda ni límite.
 async function utilidadResumen(req, res) {
   const pool = getPool(req);
@@ -202,4 +269,4 @@ async function utilidadResumen(req, res) {
   }
 }
 
-module.exports = { utilidad, utilidadProductos, utilidadFacturas, utilidadItems, utilidadResumen };
+module.exports = { utilidad, utilidadProductos, utilidadFacturas, utilidadItems, utilidadItem, utilidadResumen };
