@@ -12,11 +12,14 @@ export default function DocumentoImpresion({
   titulo,
   numero,
   children,
+  pie,
   className = "",
 }: {
   titulo: string;
   numero?: string | number | null;
   children: ReactNode;
+  /** Reemplaza el pie de firma por defecto (p. ej. firmas de emisor y cliente). */
+  pie?: ReactNode;
   className?: string;
 }) {
   return (
@@ -44,12 +47,14 @@ export default function DocumentoImpresion({
 
       {children}
 
-      <footer className="mt-14 pt-6">
-        <div className="w-64 border-t border-gray-300 pt-2">
-          <p className="text-xs text-gray-600">{EMPRESA.nombre}</p>
-          <p className="text-xs text-gray-500">{EMPRESA.telefono} · {EMPRESA.website}</p>
-        </div>
-      </footer>
+      {pie ?? (
+        <footer className="mt-14 pt-6">
+          <div className="w-64 border-t border-gray-300 pt-2">
+            <p className="text-xs text-gray-600">{EMPRESA.nombre}</p>
+            <p className="text-xs text-gray-500">{EMPRESA.telefono} · {EMPRESA.website}</p>
+          </div>
+        </footer>
+      )}
     </div>
   );
 }

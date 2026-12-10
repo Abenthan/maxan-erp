@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
+import SelectorPeriodo, { periodoInicial, rangoDePeriodo, type Periodo } from "../components/SelectorPeriodo";
 import { usePermiso } from "../context/AuthContext";
 
 interface Producto {
@@ -74,8 +75,10 @@ export default function Gestos() {
   const [error, setError] = useState("");
 
   const [filtroDesc, setFiltroDesc] = useState("");
-  const [filtroFechaDesde, setFiltroFechaDesde] = useState("");
-  const [filtroFechaHasta, setFiltroFechaHasta] = useState("");
+  // Mes actual por defecto; si se llega filtrando por producto (desde Productos) se muestra todo el historial
+  const [periodo, setPeriodo] = useState<Periodo>(() =>
+    filtroProductoId ? { ...periodoInicial(), modo: "todo" } : periodoInicial()
+  );
 
   const [editId, setEditId] = useState<number | null>(null);
   const [desc, setDesc] = useState("");
@@ -147,11 +150,13 @@ export default function Gestos() {
   }
 
   const filtrados = useMemo(() => {
+    const { desde, hasta } = rangoDePeriodo(periodo);
     const filtrados = gastos.filter((g) => {
       const matchDesc = !filtroDesc
         || g.descripcion.toLowerCase().includes(filtroDesc.toLowerCase());
-      const matchDesde = !filtroFechaDesde || g.fecha >= filtroFechaDesde;
-      const matchHasta = !filtroFechaHasta || g.fecha <= filtroFechaHasta;
+      const f = g.fecha.slice(0, 10);
+      const matchDesde = !desde || f >= desde;
+      const matchHasta = !hasta || f <= hasta;
       return matchDesc && matchDesde && matchHasta;
     });
     return [...filtrados].sort((a, b) => {
@@ -181,7 +186,7 @@ export default function Gestos() {
       }
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [gastos, filtroDesc, filtroFechaDesde, filtroFechaHasta, sortKey, sortDir]);
+  }, [gastos, filtroDesc, periodo, sortKey, sortDir]);
 
   const totalCalculado = useMemo(() => {
     const c = parseFloat(cant) || 0;
@@ -308,27 +313,10 @@ export default function Gestos() {
               className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Fecha desde</label>
-            <input
-              type="date"
-              value={filtroFechaDesde}
-              onChange={(e) => setFiltroFechaDesde(e.target.value)}
-              className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Fecha hasta</label>
-            <input
-              type="date"
-              value={filtroFechaHasta}
-              onChange={(e) => setFiltroFechaHasta(e.target.value)}
-              className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          {(filtroDesc || filtroFechaDesde || filtroFechaHasta || filtroProductoId) && (
+          <SelectorPeriodo value={periodo} onChange={setPeriodo} />
+          {(filtroDesc || periodo.modo !== "mes" || periodo.mes !== periodoInicial().mes || filtroProductoId) && (
             <button
-              onClick={() => { setFiltroDesc(""); setFiltroFechaDesde(""); setFiltroFechaHasta(""); setSearchParams({}); }}
+              onClick={() => { setFiltroDesc(""); setPeriodo(periodoInicial()); setSearchParams({}); }}
               className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700"
             >
               Limpiar

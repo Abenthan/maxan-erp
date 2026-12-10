@@ -44,6 +44,8 @@ export default function Facturas() {
   const [search, setSearch] = useState("");
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
+  // "" = sin filtro (ambos) · "factura" = con CUFE · "cuenta_cobro" = venta sin factura (sin CUFE)
+  const [tipoDoc, setTipoDoc] = useState<"" | "factura" | "cuenta_cobro">("");
   const [sortKey, setSortKey] = useState<SortKey>("fecha_emision");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const api = useApi();
@@ -75,7 +77,8 @@ export default function Facturas() {
         || (f.nit_receptor ?? "").includes(q);
       const matchFecha = (!fechaDesde || f.fecha_emision >= fechaDesde)
         && (!fechaHasta || f.fecha_emision <= fechaHasta + "T23:59:59");
-      return matchSearch && matchFecha;
+      const matchTipo = !tipoDoc || (tipoDoc === "factura" ? Boolean(f.cufe) : !f.cufe);
+      return matchSearch && matchFecha && matchTipo;
     });
 
     return [...filtered].sort((a, b) => {
@@ -99,7 +102,7 @@ export default function Facturas() {
       }
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [facturas, search, fechaDesde, fechaHasta, sortKey, sortDir]);
+  }, [facturas, search, fechaDesde, fechaHasta, tipoDoc, sortKey, sortDir]);
 
   function SortIcon({ column }: { column: SortKey }) {
     if (sortKey !== column) return <span className="text-gray-300 ml-1">↕</span>;
@@ -166,6 +169,16 @@ export default function Facturas() {
           onChange={(e) => setSearch(e.target.value)}
           className="flex-1 min-w-[200px] px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
         />
+        <select
+          value={tipoDoc}
+          onChange={(e) => setTipoDoc(e.target.value as typeof tipoDoc)}
+          className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          title="Tipo de documento"
+        >
+          <option value="">-</option>
+          <option value="factura">Facturas</option>
+          <option value="cuenta_cobro">Cuentas de cobro</option>
+        </select>
         <input
           type="date"
           value={fechaDesde}
@@ -181,9 +194,9 @@ export default function Facturas() {
           className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           title="Fecha hasta"
         />
-        {(search || fechaDesde || fechaHasta) && (
+        {(search || fechaDesde || fechaHasta || tipoDoc) && (
           <button
-            onClick={() => { setSearch(""); setFechaDesde(""); setFechaHasta(""); }}
+            onClick={() => { setSearch(""); setFechaDesde(""); setFechaHasta(""); setTipoDoc(""); }}
             className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700"
           >
             Limpiar

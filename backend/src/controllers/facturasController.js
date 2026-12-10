@@ -71,12 +71,38 @@ async function getById(req, res) {
       "SELECT * FROM facturacion.ventas_items WHERE venta_id = $1 ORDER BY numero_linea",
       [id]
     );
+    // Datos completos de emisor/receptor y forma de pago (para el documento imprimible)
+    const extraResult = await pool.query(
+      `SELECT v.valor_subtotal, v.valor_retencion_fuente, v.valor_retencion_iva, v.valor_retencion_ica,
+              e.tipo_documento AS emisor_tipo_documento, e.digito_verificacion AS emisor_dv,
+              e.direccion AS emisor_direccion, e.ciudad AS emisor_ciudad, e.departamento AS emisor_departamento,
+              e.telefono AS emisor_telefono, e.email AS emisor_email,
+              r.tipo_documento AS receptor_tipo_documento, r.digito_verificacion AS receptor_dv,
+              r.direccion AS receptor_direccion, r.ciudad AS receptor_ciudad, r.departamento AS receptor_departamento,
+              r.telefono AS receptor_telefono, r.email AS receptor_email,
+              CASE WHEN pc.id IS NOT NULL THEN 'contado' ELSE 'credito' END AS forma_pago,
+              pc.medio_pago
+       FROM facturacion.ventas v
+       JOIN generales.terceros e ON e.id = v.emisor_id
+       JOIN generales.terceros r ON r.id = v.receptor_id
+       LEFT JOIN LATERAL (
+         SELECT p.id, mp.nombre AS medio_pago
+         FROM cartera.pagos p
+         JOIN cartera.pago_aplicaciones pa ON pa.pago_id = p.id AND pa.venta_id = v.id
+         LEFT JOIN cartera.medios_pago mp ON mp.id = p.medio_pago_id
+         WHERE NOT p.anulado AND NOT p.es_anticipo AND p.referencia = 'Contado ' || v.numero_completo
+         ORDER BY p.id LIMIT 1
+       ) pc ON true
+       WHERE v.id = $1`,
+      [id]
+    );
     const impuestosResult = await pool.query(
       "SELECT * FROM facturacion.factura_impuestos WHERE factura_id = $1",
       [id]
     );
 
     res.json({
+      ...(extraResult.rows[0] || {}),
       ...facturaResult.rows[0],
       items: itemsResult.rows,
       impuestos: impuestosResult.rows,

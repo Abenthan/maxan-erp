@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../context/ApiContext";
 import BotonActualizar from "../components/BotonActualizar";
+import SelectorPeriodo, { periodoInicial, rangoDePeriodo, type Periodo } from "../components/SelectorPeriodo";
 import { usePermiso } from "../context/AuthContext";
 
 interface Product {
@@ -47,8 +48,7 @@ export default function VentasItems() {
   const [error, setError] = useState("");
 
   const [busqueda, setBusqueda] = useState("");
-  const [filtroFechaDesde, setFiltroFechaDesde] = useState("");
-  const [filtroFechaHasta, setFiltroFechaHasta] = useState("");
+  const [periodo, setPeriodo] = useState<Periodo>(periodoInicial);
 
   const [sortKey, setSortKey] = useState<SortKey>("fecha_emision");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
@@ -94,10 +94,12 @@ export default function VentasItems() {
 
   const filtrados = useMemo(() => {
     const q = busqueda.toLowerCase();
+    const { desde, hasta } = rangoDePeriodo(periodo);
     const filtered = items.filter((it) => {
       if (q && !it.numero_completo.toLowerCase().includes(q) && !it.descripcion.toLowerCase().includes(q) && !it.cliente.toLowerCase().includes(q)) return false;
-      if (filtroFechaDesde && it.fecha_emision < filtroFechaDesde) return false;
-      if (filtroFechaHasta && it.fecha_emision > filtroFechaHasta) return false;
+      const f = it.fecha_emision.slice(0, 10);
+      if (desde && f < desde) return false;
+      if (hasta && f > hasta) return false;
       return true;
     });
 
@@ -116,7 +118,7 @@ export default function VentasItems() {
       }
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [items, busqueda, filtroFechaDesde, filtroFechaHasta, sortKey, sortDir]);
+  }, [items, busqueda, periodo, sortKey, sortDir]);
 
   function abrirModalProducto(item: VentaItem) {
     setModalItem(item);
@@ -182,27 +184,10 @@ export default function VentasItems() {
               className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Fecha desde</label>
-            <input
-              type="date"
-              value={filtroFechaDesde}
-              onChange={(e) => setFiltroFechaDesde(e.target.value)}
-              className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Fecha hasta</label>
-            <input
-              type="date"
-              value={filtroFechaHasta}
-              onChange={(e) => setFiltroFechaHasta(e.target.value)}
-              className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          {(busqueda || filtroFechaDesde || filtroFechaHasta) && (
+          <SelectorPeriodo value={periodo} onChange={setPeriodo} />
+          {(busqueda || periodo.modo !== "mes" || periodo.mes !== periodoInicial().mes) && (
             <button
-              onClick={() => { setBusqueda(""); setFiltroFechaDesde(""); setFiltroFechaHasta(""); }}
+              onClick={() => { setBusqueda(""); setPeriodo(periodoInicial()); }}
               className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700"
             >
               Limpiar
