@@ -193,6 +193,8 @@
 
 - Verificado en dev con usuario temporal de GRUPO CARPINI vs. MONTACARGAS: 25/25 pruebas (aislamiento, 404 cruzados, creación ignora cliente/contacto/estado del cuerpo, comentario en caso cerrado 409, cambio de empresa y desactivación aplican con el mismo token).
 - Ojo: `caso_detalles.creado_por` → `usuarios.usuarios` sin `ON DELETE`: un usuario cliente que comentó no se puede eliminar (desactivarlo).
+- **Frontend del portal**: repo aparte `../maxan-soporte` (dev `http://localhost:5177`, Vite hace proxy de `/api/soporte` a este backend). En producción Caddy enrutará `soporte.maxansistemas.com/api/soporte/*` → `127.0.0.1:3001` (mismo dominio: no requiere `CORS_ORIGIN`).
+- **Estado de despliegue (2026-12-18): NADA desplegado**. Los 3 commits de la rama `portal-soporte` (`51c4f27`, `9e5dfa7`, `1ec9405`) están sin push. El usuario esperará a tener SMTP de auth y DNS `glpi.`; guía completa en `../maxan-soporte/README.md` → "Guía del primer despliegue". Antes del deploy del ERP: backup + migración 35 en producción.
 
 ### Token JWT
 - Contenido: `{ id, empresa_id, username, nombres, apellidos, tercero_id, roles[], permisos[], interno }` (`tercero_id`/`interno` desde 2026-12-18)
