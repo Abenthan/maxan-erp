@@ -45,6 +45,9 @@ services:
       context: ./backend
       dockerfile: Dockerfile.dev
     container_name: maxan-erp-backend-dev
+    # --legacy-watch (sondeo): en Docker Desktop sobre Windows los cambios del
+    # host no llegan como eventos al contenedor y nodemon no recargaba.
+    command: npx nodemon --legacy-watch src/index.js
     volumes:
       - ./backend:/app
       - /app/node_modules
@@ -76,6 +79,9 @@ services:
     environment:
       VITE_API_PROXY: http://erp-backend:3000
       VITE_AUTH_SSO_PROXY: http://host.docker.internal:3006
+      # Vigilancia por sondeo (ver vite.config.ts): sin esto Vite no veía los
+      # cambios hechos desde Windows y servía código viejo.
+      VITE_WATCH_POLLING: "true"
     ports:
       - "127.0.0.1:5173:5173"
     depends_on:

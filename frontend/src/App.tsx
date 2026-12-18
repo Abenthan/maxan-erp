@@ -44,6 +44,7 @@ import NuevoTercero from "./pages/NuevoTercero";
 import NuevoGasto from "./pages/NuevoGasto";
 import NuevoProducto from "./pages/NuevoProducto";
 import Usuarios from "./pages/Usuarios";
+import UsuarioForm from "./pages/UsuarioForm";
 import Roles from "./pages/Roles";
 import Backup from "./pages/Backup";
 import HelpdeskClientes from "./pages/helpdesk/Clientes";
@@ -211,7 +212,7 @@ function ConfiguracionRoutes() {
               key={t.ruta}
               to={t.ruta}
               className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                location.pathname === t.ruta
+                location.pathname === t.ruta || location.pathname.startsWith(`${t.ruta}/`)
                   ? "border-blue-600 text-blue-700"
                   : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
               }`}
@@ -223,6 +224,8 @@ function ConfiguracionRoutes() {
         <Routes>
           <Route index element={<ProtectedRoute permiso="usuarios.gestionar"><Usuarios /></ProtectedRoute>} />
           <Route path="usuarios" element={<ProtectedRoute permiso="usuarios.gestionar"><Usuarios /></ProtectedRoute>} />
+          <Route path="usuarios/nuevo" element={<ProtectedRoute permiso="usuarios.gestionar"><UsuarioForm /></ProtectedRoute>} />
+          <Route path="usuarios/:id" element={<ProtectedRoute permiso="usuarios.gestionar"><UsuarioForm /></ProtectedRoute>} />
           <Route path="roles" element={<ProtectedRoute permiso="usuarios.gestionar"><Roles /></ProtectedRoute>} />
           <Route path="backup" element={<ProtectedRoute permiso="usuarios.gestionar"><Backup /></ProtectedRoute>} />
         </Routes>
