@@ -39,6 +39,7 @@ const helpdeskCategoriasCasoRouter = require("./routes/helpdesk/categoriasCaso")
 const helpdeskTiposRecursoRouter = require("./routes/helpdesk/tiposRecurso");
 const helpdeskTiposDetalleRouter = require("./routes/helpdesk/tiposDetalle");
 const backupRouter = require("./routes/backup");
+const soporteRouter = require("./routes/soporte");
 
 const app = express();
 app.set('trust proxy', true);
@@ -70,6 +71,10 @@ app.use("/api/permisos", permisosRouter);
 app.use("/api/backup", backupRouter);
 
 app.post("/api/helpdesk/recursos/detectar-pc", helpdeskRecursosController.detectarPC);
+
+// Portal de clientes (soporte.maxansistemas.com): autenticación propia, fuera de
+// apiRouter, porque `authenticate` rechaza las cuentas de cliente.
+app.use("/api/soporte", soporteRouter);
 
 const apiRouter = express.Router();
 apiRouter.use(authenticate);

@@ -174,6 +174,26 @@
 - Acceso: el login propio (`POST /api/auth/login`) responde 403 `SIN_ACCESO_ERP` si el usuario no tiene ningún rol interno, y `authenticate` responde 403 a tokens con `interno: false` (tokens antiguos sin el campo se aceptan). Es 403 y no 401 para no disparar el redirect SSO en bucle.
 - Dev: `docker-compose.dev.yml` corre `nodemon --legacy-watch` y pasa `VITE_WATCH_POLLING=true` (`vite.config.ts` → `server.watch.usePolling`): Docker Desktop en Windows no propaga eventos de archivos y los servidores servían código viejo.
 
+### API del portal de clientes `/api/soporte` (2026-12-18, rama `portal-soporte`)
+- `routes/soporte.js` + `controllers/soporte/portalController.js`, montado en `index.js` **antes y fuera de `apiRouter`** (su `authenticate` rechaza cuentas de cliente).
+- `middleware/portalSoporte.js` → `autenticarPortal`: verifica el JWT y del token **solo toma el id**; empresa (`tercero_id`), contacto, `activo` y permisos `soporte.*` se leen de la BD en cada petición (cambios de empresa o de acceso aplican sin re-login). Sin `soporte.acceso` → 403 `SIN_ACCESO_SOPORTE`; sin empresa → 403 `SIN_EMPRESA`; inactivo → 401. `permitirPortal(permiso)` usa esos permisos de BD.
+- **Regla**: toda consulta filtra por `req.portal.tercero_id`; nunca por parámetros. Recurso/caso/reporte de otra empresa → **404** (no 403).
+
+| Endpoint | Permiso | Notas |
+|---|---|---|
+| `GET /api/soporte/me` | `soporte.acceso` | usuario, empresa, contacto, permisos |
+| `GET /api/soporte/casos?estado=&q=` | `soporte.casos.ver` | `estado=abiertos` = Pendiente + En Progreso |
+| `GET /api/soporte/casos/:id` | `soporte.casos.ver` | caso + recursos + bitácora (`autor`, `es_cliente`, `color`) + reportes + `puede_comentar` |
+| `POST /api/soporte/casos` | `soporte.casos.crear` | `{titulo, descripcion, recurso_ids?}`; cliente/contacto del usuario, `fuente='Web'`, `estado='Pendiente'`; equipos ajenos → 400 |
+| `POST /api/soporte/casos/:id/comentarios` | `soporte.casos.comentar` | detalle tipo `Comentario` con `creado_por` = usuario cliente; caso cerrado → 409 |
+| `GET /api/soporte/recursos?q=&tipo=&incluir_inactivos=` | `soporte.recursos.ver` | activos por defecto, con `casos_abiertos` |
+| `GET /api/soporte/recursos/:id` | `soporte.recursos.ver` | equipo + casos vinculados |
+| `GET /api/soporte/reportes?q=&caso_id=` | `soporte.reportes.ver` | |
+| `GET /api/soporte/reportes/:id` | `soporte.reportes.ver` | mismo documento que el ERP (`reportesController.consultarReporte(pool, id, clienteId)`) |
+
+- Verificado en dev con usuario temporal de GRUPO CARPINI vs. MONTACARGAS: 25/25 pruebas (aislamiento, 404 cruzados, creación ignora cliente/contacto/estado del cuerpo, comentario en caso cerrado 409, cambio de empresa y desactivación aplican con el mismo token).
+- Ojo: `caso_detalles.creado_por` → `usuarios.usuarios` sin `ON DELETE`: un usuario cliente que comentó no se puede eliminar (desactivarlo).
+
 ### Token JWT
 - Contenido: `{ id, empresa_id, username, nombres, apellidos, tercero_id, roles[], permisos[], interno }` (`tercero_id`/`interno` desde 2026-12-18)
 - Expiración: 8 horas

@@ -28,9 +28,10 @@ exports.listar = async (req, res) => {
   }
 };
 
-exports.obtener = async (req, res) => {
-  try {
-    const result = await db(req).query(
+// Documento completo de un reporte. Con clienteId solo lo devuelve si el caso es
+// de ese cliente (portal de soporte); devuelve null si no existe o no corresponde.
+async function consultarReporte(pool, id, clienteId = null) {
+  const result = await pool.query(
       `SELECT r.id, r."numeroReporte", r."idCaso", r.created_at,
               c.numero AS caso_numero, c.titulo AS caso_titulo, c.descripcion AS caso_descripcion,
               c.estado AS caso_estado, c.fuente, c.solucion, c.resumen,
@@ -70,11 +71,18 @@ exports.obtener = async (req, res) => {
        LEFT JOIN usuarios.usuarios u ON u.id = c.tecnico_id
        LEFT JOIN generales.terceros t ON t.id = c.cliente_id
        LEFT JOIN generales.contactos con ON con.id = c.contacto_id
-       WHERE r.id = $1`,
-      [req.params.id]
-    );
-    if (result.rows.length === 0) return res.status(404).json({ error: "Reporte no encontrado" });
-    res.json(result.rows[0]);
+       WHERE r.id = $1 AND ($2::int IS NULL OR c.cliente_id = $2)`,
+      [id, clienteId]
+  );
+  return result.rows[0] || null;
+}
+exports.consultarReporte = consultarReporte;
+
+exports.obtener = async (req, res) => {
+  try {
+    const reporte = await consultarReporte(db(req), req.params.id);
+    if (!reporte) return res.status(404).json({ error: "Reporte no encontrado" });
+    res.json(reporte);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
