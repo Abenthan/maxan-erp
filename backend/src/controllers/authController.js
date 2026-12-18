@@ -96,13 +96,18 @@ async function login(req, res) {
     }
 
     const rolesResult = await pool.query(
-      `SELECT r.id, r.nombre
+      `SELECT r.id, r.nombre, r.externo
        FROM usuarios.roles r
        JOIN usuarios.usuarios_roles ur ON ur.rol_id = r.id
        WHERE ur.usuario_id = $1`,
       [user.id]
     );
     const roles = rolesResult.rows.map((r) => r.nombre);
+    // Solo el equipo Maxan (algún rol interno) entra al ERP; los clientes usan la tienda o el portal de soporte.
+    const interno = rolesResult.rows.some((r) => !r.externo);
+    if (!interno) {
+      return res.status(403).json({ error: "Esta cuenta no tiene acceso al ERP", code: "SIN_ACCESO_ERP" });
+    }
 
     const permisosResult = await pool.query(
       `SELECT DISTINCT p.codigo
@@ -120,8 +125,10 @@ async function login(req, res) {
       username: user.username,
       nombres: user.nombres,
       apellidos: user.apellidos,
+      tercero_id: user.tercero_id ?? null,
       roles,
       permisos,
+      interno,
     };
 
     const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });

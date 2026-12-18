@@ -167,8 +167,15 @@
 4. Redirige a `/login`
 5. Login devuelve JWT (8h de expiración) almacenado en localStorage
 
+### Roles de cliente y acceso al ERP (portal de soporte, 2026-12-18, rama `portal-soporte`)
+- `usuarios.roles.externo` (migración `maxan-db/35_portal_soporte_clientes.sql`) marca los roles de cliente: **Cliente Tienda** y **Cliente Helpdesk**. Se combinan entre sí, nunca con roles internos (`PUT /api/usuarios/:id/roles` → 400).
+- `usuarios.usuarios.tercero_id` (empresa cliente, FK `generales.terceros`) y `contacto_id` (FK `generales.contactos`, debe ser de esa empresa). Cliente Helpdesk exige empresa.
+- Crear/editar usuario: página `pages/UsuarioForm.tsx` (`/configuracion/usuarios/nuevo` y `/configuracion/usuarios/:id`), con secciones Datos de acceso, Roles (grupos "Equipo Maxan" / "Clientes") y Portal de soporte (empresa + contacto). `Usuarios.tsx` quedó solo como listado.
+- Acceso: el login propio (`POST /api/auth/login`) responde 403 `SIN_ACCESO_ERP` si el usuario no tiene ningún rol interno, y `authenticate` responde 403 a tokens con `interno: false` (tokens antiguos sin el campo se aceptan). Es 403 y no 401 para no disparar el redirect SSO en bucle.
+- Dev: `docker-compose.dev.yml` corre `nodemon --legacy-watch` y pasa `VITE_WATCH_POLLING=true` (`vite.config.ts` → `server.watch.usePolling`): Docker Desktop en Windows no propaga eventos de archivos y los servidores servían código viejo.
+
 ### Token JWT
-- Contenido: `{ id, empresa_id, username, nombres, apellidos, roles[], permisos[] }`
+- Contenido: `{ id, empresa_id, username, nombres, apellidos, tercero_id, roles[], permisos[], interno }` (`tercero_id`/`interno` desde 2026-12-18)
 - Expiración: 8 horas
 - Envío: `Authorization: Bearer <token>` en cada request vía interceptor de axios
 

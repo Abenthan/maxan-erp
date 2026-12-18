@@ -9,6 +9,12 @@ function authenticate(req, res, next) {
   const token = authHeader.split(" ")[1];
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
+    // Cuentas solo con roles de cliente (Cliente Tienda / Cliente Helpdesk): sin acceso al ERP.
+    // 403 y no 401: con 401 el frontend redirigiría al login SSO y este de vuelta, en bucle.
+    // Tokens anteriores sin el campo `interno` se siguen aceptando.
+    if (decoded.interno === false) {
+      return res.status(403).json({ error: "Esta cuenta es de cliente y no tiene acceso al ERP", code: "SIN_ACCESO_ERP" });
+    }
     req.user = decoded;
     next();
   } catch {
